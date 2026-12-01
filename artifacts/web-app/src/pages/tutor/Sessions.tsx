@@ -36,9 +36,13 @@ function ConfirmModal({ sessionId, isPaid, sessionAmount, onClose, onConfirmed }
       const body: any = { status: "confirmed" };
       if (liveUrl.trim()) body.liveUrl = liveUrl.trim();
       if (amount.trim()) body.amount = amount.trim();
+      const token = useAuthStore.getState().token;
       const res = await fetch(`${getApiUrl()}/sessions/${sessionId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error("Failed");

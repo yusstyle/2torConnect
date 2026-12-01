@@ -108,7 +108,7 @@ export default function TutorDashboardPage() {
     setActionLoadingId(sessionId);
     try {
       const token = useAuthStore.getState().token;
-      const res = await fetch(`${BASE}/api/sessions/${sessionId}`, {
+      const res = await fetch(`${BASE}/sessions/${sessionId}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
