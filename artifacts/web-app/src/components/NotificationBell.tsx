@@ -26,8 +26,55 @@ const TYPE_COLORS: Record<string, string> = {
   group: "bg-purple-500/20 text-purple-400",
   referral: "bg-green-500/20 text-green-400",
   session: "bg-accent/20 text-accent",
+  session_request: "bg-emerald-500/20 text-emerald-400",
+  payment_received: "bg-emerald-500/20 text-emerald-400",
   default: "bg-white/10 text-muted-foreground",
 };
+
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === "suspended") {
+    void sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+function playLoudNotificationSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  // Loud 4-note ring chime so tutors immediately hear incoming bookings
+  const notes = [
+    { freq: 880, start: 0, dur: 0.16 },
+    { freq: 1174.66, start: 0.14, dur: 0.16 },
+    { freq: 1396.91, start: 0.28, dur: 0.18 },
+    { freq: 1760, start: 0.44, dur: 0.35 },
+  ];
+
+  const now = ctx.currentTime;
+  for (const { freq, start, dur } of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, now + start);
+
+    gain.gain.setValueAtTime(0.001, now + start);
+    gain.gain.exponentialRampToValueAtTime(0.9, now + start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + start);
+    osc.stop(now + start + dur + 0.02);
+  }
+}
 
 export default function NotificationBell() {
   const { token } = useAuthStore();
@@ -41,22 +88,66 @@ export default function NotificationBell() {
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushLoading, setPushLoading] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const seenIdsRef = useRef<Set<number> | null>(null);
 
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } : {};
   const unread = notifs.filter(n => !n.isRead).length;
+
+  // Unlock Web Audio on first user interaction so incoming notifications can ring loudly
+  useEffect(() => {
+    const unlock = () => {
+      getAudioContext();
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      window.removeEventListener("touchstart", unlock);
+    };
+  }, []);
 
   const fetchNotifs = async () => {
     if (!token) return;
     try {
       const r = await fetch(`${API}/notifications`, { headers });
       const d = await r.json();
-      if (Array.isArray(d)) setNotifs(d);
+      if (!Array.isArray(d)) return;
+
+      if (seenIdsRef.current === null) {
+        // Initial load: record existing notification IDs without ringing
+        seenIdsRef.current = new Set(d.map((n: Notif) => n.id));
+      } else {
+        const brandNew = d.filter((n: Notif) => !n.isRead && !seenIdsRef.current!.has(n.id));
+        for (const n of d) seenIdsRef.current.add(n.id);
+
+        if (brandNew.length > 0) {
+          playLoudNotificationSound();
+          const latest = brandNew[0];
+          toast({
+            title: latest.title,
+            description: latest.message,
+          });
+          if ("Notification" in window && Notification.permission === "granted") {
+            try {
+              new Notification(latest.title, {
+                body: latest.message,
+                icon: "/icon-192.png",
+              });
+            } catch {}
+          }
+        }
+      }
+
+      setNotifs(d);
     } catch {}
   };
 
   useEffect(() => {
+    seenIdsRef.current = null;
     fetchNotifs();
-    const id = setInterval(fetchNotifs, 15000); // poll every 15s
+    const id = setInterval(fetchNotifs, 10000); // poll every 10s
     return () => clearInterval(id);
   }, [token]);
 

@@ -29,26 +29,28 @@ async function notifyTutorOfPaidBooking(session: typeof sessionsTable.$inferSele
   const [studentUser] = await db.select().from(usersTable).where(eq(usersTable.id, session.studentId)).limit(1);
   if (!tutorUser || !studentUser) return;
   const [studentProfile] = await db.select().from(studentsTable).where(eq(studentsTable.userId, session.studentId)).limit(1);
-  sendSessionBookingNotificationToTutor({
-    tutorName: tutorUser.name,
-    tutorEmail: tutorUser.email,
-    studentName: studentUser.name,
-    studentEmail: studentUser.email,
-    studentUniversity: studentProfile?.university || null,
-    subject: session.subject,
-    scheduledAt: session.scheduledAt,
-    durationMinutes: session.durationMinutes,
-    amount: session.amount,
-    notes: session.notes,
-    sessionId: session.id,
-  }).catch(() => {});
-  void pushNotification(
-    tutorUser.id,
-    "session_request",
-    `Paid Booking: ${session.subject}`,
-    `${studentUser.name} paid NGN ${amount.toLocaleString()} upfront. Review and accept!`,
-    "/tutor/sessions"
-  );
+  await Promise.allSettled([
+    sendSessionBookingNotificationToTutor({
+      tutorName: tutorUser.name,
+      tutorEmail: tutorUser.email,
+      studentName: studentUser.name,
+      studentEmail: studentUser.email,
+      studentUniversity: studentProfile?.university || null,
+      subject: session.subject,
+      scheduledAt: session.scheduledAt,
+      durationMinutes: session.durationMinutes,
+      amount: session.amount,
+      notes: session.notes,
+      sessionId: session.id,
+    }),
+    pushNotification(
+      tutorUser.id,
+      "session_request",
+      `Paid Booking: ${session.subject}`,
+      `${studentUser.name} paid NGN ${amount.toLocaleString()} upfront. Review and accept!`,
+      "/tutor/sessions"
+    ),
+  ]);
 }
 
 export async function computeBalance(userId: number, role: string) {
@@ -279,26 +281,28 @@ router.post("/verify", authMiddleware, async (req: any, res: any): Promise<any> 
           if (studentUser && tutorUser) {
             if (isUpfrontBooking) {
               const [studentProfile] = await db.select().from(studentsTable).where(eq(studentsTable.userId, session.studentId)).limit(1);
-              sendSessionBookingNotificationToTutor({
-                tutorName: tutorUser.name,
-                tutorEmail: tutorUser.email,
-                studentName: studentUser.name,
-                studentEmail: studentUser.email,
-                studentUniversity: studentProfile?.university || null,
-                subject: session.subject,
-                scheduledAt: session.scheduledAt,
-                durationMinutes: session.durationMinutes,
-                amount: session.amount,
-                notes: session.notes,
-                sessionId: session.id,
-              }).catch(() => {});
-              pushNotification(
-                tutorUser.id,
-                "session_request",
-                `💰 Paid Booking: ${session.subject}`,
-                `${studentUser.name} paid ₦${payment.amount.toLocaleString()} upfront via Paystack. Review and accept!`,
-                "/tutor/sessions"
-              ).catch(() => {});
+              await Promise.allSettled([
+                sendSessionBookingNotificationToTutor({
+                  tutorName: tutorUser.name,
+                  tutorEmail: tutorUser.email,
+                  studentName: studentUser.name,
+                  studentEmail: studentUser.email,
+                  studentUniversity: studentProfile?.university || null,
+                  subject: session.subject,
+                  scheduledAt: session.scheduledAt,
+                  durationMinutes: session.durationMinutes,
+                  amount: session.amount,
+                  notes: session.notes,
+                  sessionId: session.id,
+                }),
+                pushNotification(
+                  tutorUser.id,
+                  "session_request",
+                  `💰 Paid Booking: ${session.subject}`,
+                  `${studentUser.name} paid ₦${payment.amount.toLocaleString()} upfront via Paystack. Review and accept!`,
+                  "/tutor/sessions"
+                ),
+              ]);
             } else {
               sendSessionConfirmedEmailToStudent({
                 studentName: studentUser.name,
