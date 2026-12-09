@@ -147,14 +147,6 @@ export default function LandingPage() {
             transition={{ duration: 0.6 }}
             className="text-left"
           >
-            {/* Pill badge - clean & compact on mobile with generous gap */}
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-accent/10 border border-accent/30 mb-5 sm:mb-6">
-              <span className="flex w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-              <span className="text-[10px] sm:text-xs font-bold text-accent tracking-wider uppercase">
-                Verified Campus Peer Tutors
-              </span>
-            </div>
-
             {/* Headline with good gap */}
             <h1 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-display font-extrabold leading-tight tracking-tight mb-4 sm:mb-6">
               Connect with the{" "}
@@ -166,7 +158,7 @@ export default function LandingPage() {
 
             {/* Concise, human subtitle with good gap */}
             <p className="text-xs sm:text-base md:text-lg text-white/70 leading-relaxed mb-6 sm:mb-8 max-w-xl">
-              Get 1-on-1 exam prep, past questions, and coursework guidance from verified students who aced your exact courses — or earn on your own schedule by tutoring.
+              Get one-to-one exam prep, past questions, and coursework help from verified students at your university. Tutors can teach courses they know and choose when they work.
             </p>
 
             {/* Action buttons with comfortable mobile touch targets & gap */}
@@ -237,14 +229,14 @@ export default function LandingPage() {
           <motion.div {...fadeUp()} className="text-center mb-8 sm:mb-14">
             <p className="text-accent text-xs sm:text-sm font-semibold tracking-widest uppercase mb-2">Simple Process</p>
             <h2 className="text-2xl sm:text-4xl md:text-5xl font-display font-bold text-white">How 2torConnect Works</h2>
-            <p className="text-white/60 text-xs sm:text-sm mt-2 max-w-xl mx-auto">Getting started takes under 2 minutes. Whether you need tutoring or want to teach, we have you covered.</p>
+            <p className="text-white/60 text-xs sm:text-sm mt-2 max-w-xl mx-auto">Create a student account or apply to tutor. Find a course match, choose a time, and book a session.</p>
           </motion.div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
             {[
-              { step: "01", icon: Users, title: "Create Your Account", desc: "Sign up as a student or apply as a tutor. Students are active immediately; tutors undergo quick ID verification." },
-              { step: "02", icon: Target, title: "Find Your Match", desc: "Search tutors by course code, university, rating, and hourly rate. Read genuine student reviews." },
-              { step: "03", icon: Calendar, title: "Book & Learn", desc: "Pick a convenient time slot, book with wallet or bank transfer, and join live 1-on-1 audio/video with whiteboard." },
+              { step: "01", icon: Users, title: "Create an account", desc: "Sign up as a student or apply to tutor. Student accounts are ready right away. Tutor applications include ID verification." },
+              { step: "02", icon: Target, title: "Choose a tutor", desc: "Search by course code, university, rating, or price. Read student reviews before you book." },
+              { step: "03", icon: Calendar, title: "Book a session", desc: "Choose a time and pay by wallet or bank transfer. Meet live with audio, video, and a whiteboard." },
             ].map((item, i) => (
               <motion.div key={item.step} {...fadeUp(i * 0.1)} className="glass-panel rounded-2xl sm:rounded-3xl p-5 sm:p-7 relative overflow-hidden group hover:border-accent/40 transition-all duration-300">
                 <div className="absolute top-3 right-5 text-4xl sm:text-6xl font-extrabold text-white/10 font-display group-hover:text-white/20 transition-colors">{item.step}</div>
@@ -272,17 +264,17 @@ export default function LandingPage() {
           <motion.div {...fadeUp()}>
             <p className="text-accent text-xs sm:text-sm font-semibold tracking-widest uppercase mb-2">For Students</p>
             <h2 className="text-2xl sm:text-4xl md:text-5xl font-display font-bold text-white mb-4 sm:mb-6">
-              Stop struggling alone. Learn from peers who aced your course.
+              Get help from someone who knows your course.
             </h2>
             <p className="text-white/70 text-xs sm:text-base leading-relaxed mb-6">
-              Our tutors are top-performing students from your university who know your lecturers' exam questions, course syllabus, and grading schemes because they passed with A's.
+              Our tutors are students from your university who have done well in the courses they teach. Review topics, work through questions, and get help from someone who knows the course.
             </p>
 
             <div className="space-y-3 mb-6 sm:mb-8">
               {[
                 { title: "Course-specific tutors", desc: "Search by course code (MTH101, GST, Engineering) and university." },
                 { title: "Flexible scheduling", desc: "Book around your lecture timetable and practical classes." },
-                { title: "Affordable student rates", desc: "Peer-friendly pricing from ₦1,000–₦5,000 per session." },
+                { title: "Affordable student rates", desc: "Sessions typically cost ₦1,000 to ₦5,000." },
                 { title: "CBT past questions included", desc: "Practice timed JAMB, Post-UTME, and 100L exams for free." },
               ].map((item) => (
                 <div key={item.title} className="flex gap-3 items-start">
@@ -358,10 +350,10 @@ export default function LandingPage() {
           <motion.div {...fadeUp(0.15)} className="order-1 lg:order-2">
             <p className="text-primary text-xs sm:text-sm font-semibold tracking-widest uppercase mb-2">For Tutors</p>
             <h2 className="text-2xl sm:text-4xl md:text-5xl font-display font-bold text-white mb-4 sm:mb-6">
-              Turn your academic excellence into reliable income.
+              Tutor the courses you know and earn on your schedule.
             </h2>
             <p className="text-white/70 text-xs sm:text-base leading-relaxed mb-6">
-              You worked hard for your high GPA. Now share your knowledge, help junior scholars excel, and earn on your own campus timetable.
+              Share what you know, help other students with their courses, and set tutoring times around your classes.
             </p>
 
             <div className="space-y-2 mb-6 sm:mb-8">
@@ -402,7 +394,7 @@ export default function LandingPage() {
               Sponsor a student. <span className="text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-orange-400">Empower a tutor.</span>
             </h2>
             <p className="text-white/70 text-xs sm:text-base leading-relaxed mb-6">
-              Connect directly with verified scholars through live video, fund exam prep and tuition, and provide teaching tablets and materials. 100% transparent and verified.
+              Help students cover tutoring, textbook, or exam costs. You can also support tutors with teaching equipment and internet access.
             </p>
 
             <Link
@@ -420,7 +412,7 @@ export default function LandingPage() {
                 <Users className="w-5 h-5 text-yellow-400" />
                 <h4 className="text-white font-bold text-sm">Direct Student Aid</h4>
               </div>
-              <p className="text-white/70 text-xs">Sponsor session vouchers, textbook fees, or exam registration for indigent students across Nigerian institutions.</p>
+              <p className="text-white/70 text-xs">Help students cover session costs, textbooks, or exam registration.</p>
             </div>
 
             <div className="glass-panel rounded-2xl p-5 border-purple-500/20 bg-purple-500/5">
@@ -428,7 +420,7 @@ export default function LandingPage() {
                 <BookOpen className="w-5 h-5 text-accent" />
                 <h4 className="text-white font-bold text-sm">Equip Top Tutors</h4>
               </div>
-              <p className="text-white/70 text-xs">Fund stylus tablets, internet subscriptions, and teaching grants for high-performing student tutors.</p>
+              <p className="text-white/70 text-xs">Contribute to tablets, internet access, or teaching grants for student tutors.</p>
             </div>
           </motion.div>
         </div>
@@ -439,15 +431,15 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto">
           <motion.div {...fadeUp()} className="text-center mb-8 sm:mb-14">
             <p className="text-accent text-xs sm:text-sm font-semibold tracking-widest uppercase mb-2">Campus Ecosystem</p>
-            <h2 className="text-2xl sm:text-4xl md:text-5xl font-display font-bold text-white">Built for students who want to excel</h2>
-            <p className="text-white/60 text-xs sm:text-sm mt-2 max-w-xl mx-auto">Every tool designed around your Nigerian university curriculum and campus study habits.</p>
+            <h2 className="text-2xl sm:text-4xl md:text-5xl font-display font-bold text-white">Tools for studying and tutoring</h2>
+            <p className="text-white/60 text-xs sm:text-sm mt-2 max-w-xl mx-auto">Use them to review course material, practise questions, or work with a tutor.</p>
           </motion.div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-6">
             {[
               { icon: PenTool, title: "2torBoard: Live Whiteboard", desc: "Collaborate and sketch math derivations, physics formulas, and circuit diagrams live in session.", color: "from-cyan-500/20 to-cyan-500/5" },
               { icon: Mic, title: "In-Call Voice Notes", desc: "Send quick audio clips in messages and live video sessions without breaking lecture flow.", color: "from-emerald-500/20 to-emerald-500/5" },
-              { icon: Flame, title: "Daily Practice Quiz", desc: "5 rapid exam questions daily from authentic past papers. Build study streaks and earn bonus XP.", color: "from-emerald-500/20 to-teal-500/5" },
+              { icon: Flame, title: "Daily Practice Quiz", desc: "Answer five exam questions a day, keep a study streak, and earn XP.", color: "from-emerald-500/20 to-teal-500/5" },
               { icon: Layers, title: "2torCards: Flashcards", desc: "Active recall flip cards for Calculus, GST, Organic Chemistry, and custom course decks.", color: "from-purple-500/20 to-purple-500/5" },
               { icon: Headphones, title: "24/7 Study Lounge", desc: "Pomodoro study timer paired with ambient tropical rainfall and deep-focus alpha waves.", color: "from-yellow-500/20 to-yellow-500/5" },
               { icon: GraduationCap, title: "10,000+ Past Qs & CBT", desc: "Full CBT exam simulator for JAMB, Post-UTME, and university 100L semester exams.", color: "from-primary/20 to-primary/5" },
@@ -487,7 +479,7 @@ export default function LandingPage() {
           <div className="space-y-3">
             {[
               { q: "How are tutors verified?", a: "Every tutor application is verified by reviewing university student ID, course grades, and academic transcript before approval." },
-              { q: "How much does a session cost?", a: "Tutors set their own hourly rate (typically ₦1,000–₦5,000 per session). There are zero subscription fees." },
+              { q: "How much does a session cost?", a: "Tutors set their own rates. Sessions typically cost ₦1,000 to ₦5,000, and there is no subscription fee." },
               { q: "How do tutors get paid?", a: "Earnings credit immediately upon session completion to your wallet, and can be withdrawn directly to your Nigerian bank account anytime." },
               { q: "What courses are covered?", a: "All faculties: Engineering, Sciences, Law, Medicine, Social Sciences, Arts, and Management." },
             ].map((faq, i) => (
@@ -510,10 +502,10 @@ export default function LandingPage() {
           <motion.div {...fadeUp()} className="glass-panel rounded-3xl p-6 sm:p-12 relative overflow-hidden">
             <div className="relative z-10">
               <h2 className="text-2xl sm:text-4xl md:text-5xl font-display font-bold text-white mb-3 sm:mb-5">
-                Ready to take control of your grades?
+                Need help with a course?
               </h2>
               <p className="text-white/70 text-xs sm:text-base mb-6 sm:mb-8 max-w-lg mx-auto">
-                Join thousands of university scholars learning smarter and earning on their own terms. Free to sign up.
+                Create a free student account to find a tutor or practise with past questions. Tutors can apply to teach.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
                 <Link
