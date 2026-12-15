@@ -2,12 +2,15 @@ import { useState, useEffect } from "react";
 import { useAuthStore } from "@/lib/auth";
 import { useGetTutorAvailability, useSetTutorAvailability } from "@workspace/api-client-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Loader2, Save } from "lucide-react";
+import { Loader2, RotateCcw, Save } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 type SlotState = { enabled: boolean; startTime: string; endTime: string };
+
+const createEmptySlots = (): SlotState[] =>
+  DAYS.map(() => ({ enabled: false, startTime: "09:00", endTime: "17:00" }));
 
 export default function TutorAvailabilityPage() {
   const { user } = useAuthStore();
@@ -16,9 +19,7 @@ export default function TutorAvailabilityPage() {
 
   const { data, isLoading } = useGetTutorAvailability(tutorId);
 
-  const [slots, setSlots] = useState<SlotState[]>(
-    DAYS.map(() => ({ enabled: false, startTime: "09:00", endTime: "17:00" }))
-  );
+  const [slots, setSlots] = useState<SlotState[]>(createEmptySlots);
 
   useEffect(() => {
     if (data?.slots) {
@@ -33,8 +34,13 @@ export default function TutorAvailabilityPage() {
 
   const saveMutation = useSetTutorAvailability({
     mutation: {
-      onSuccess: () => toast({ title: "Availability saved!" }),
-      onError: () => toast({ variant: "destructive", title: "Failed to save availability" }),
+      onSuccess: (_data, variables) =>
+        toast({ title: variables.data.slots.length ? "Availability saved!" : "Availability cleared" }),
+      onError: (error) =>
+        toast({
+          variant: "destructive",
+          title: error instanceof Error ? error.message : "Failed to save availability",
+        }),
     },
   });
 
@@ -47,6 +53,17 @@ export default function TutorAvailabilityPage() {
       .map((s, i) => ({ dayOfWeek: i, startTime: s.startTime, endTime: s.endTime, isAvailable: s.enabled }))
       .filter(s => s.isAvailable);
     saveMutation.mutate({ id: tutorId, data: { slots: enabledSlots } });
+  };
+
+  const handleReset = () => {
+    if (!window.confirm("Clear all saved availability? Students will not be able to book sessions until you add availability again.")) {
+      return;
+    }
+
+    saveMutation.mutate(
+      { id: tutorId, data: { slots: [] } },
+      { onSuccess: () => setSlots(createEmptySlots()) }
+    );
   };
 
   return (
@@ -90,14 +107,26 @@ export default function TutorAvailabilityPage() {
           )}
         </div>
 
-        <button
-          onClick={handleSave}
-          disabled={saveMutation.isPending}
-          className="flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold hover:opacity-90 transition-all disabled:opacity-50"
-        >
-          {saveMutation.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
-          Save Availability
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={handleReset}
+            disabled={saveMutation.isPending || !slots.some(slot => slot.enabled)}
+            className="flex items-center gap-2 px-6 py-3 rounded-xl border border-white/10 bg-white/5 text-white/80 font-semibold hover:bg-white/10 transition-all disabled:opacity-50"
+          >
+            <RotateCcw className="w-5 h-5" />
+            Reset Availability
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saveMutation.isPending}
+            className="flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold hover:opacity-90 transition-all disabled:opacity-50"
+          >
+            {saveMutation.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
+            Save Availability
+          </button>
+        </div>
       </div>
     </DashboardLayout>
   );

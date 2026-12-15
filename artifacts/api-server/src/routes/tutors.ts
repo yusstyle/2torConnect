@@ -196,7 +196,11 @@ router.get("/:id/availability", async (req, res) => {
 router.put("/:id/availability", requireAuth, async (req: any, res) => {
   try {
     const tutorId = Number(req.params.id);
-    const [existing] = await db.select().from(tutorsTable).where(eq(tutorsTable.id, tutorId)).limit(1);
+    const [existing] = await db
+      .select({ userId: tutorsTable.userId })
+      .from(tutorsTable)
+      .where(eq(tutorsTable.userId, tutorId))
+      .limit(1);
     if (!existing) {
       res.status(404).json({ error: "Tutor not found" });
       return;
