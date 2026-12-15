@@ -19,6 +19,7 @@ export const sessionsTable = pgTable("sessions", {
   notes: text("notes"),
   isGroupSession: boolean("is_group_session").notNull().default(false),
   maxStudents: integer("max_students").notNull().default(1),
+  reminderSentAt: timestamp("reminder_sent_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

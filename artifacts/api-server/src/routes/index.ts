@@ -25,8 +25,95 @@ import pastQuestionsRouter from "./past-questions";
 import { processEmailQueue } from "../lib/email-queue";
 import { requireAdmin } from "../lib/auth-middleware";
 import { timingSafeEqual } from "node:crypto";
+import { db } from "@workspace/db";
+import { notificationsTable, sessionsTable } from "@workspace/db";
+import { and, eq, gte, isNull, lte } from "drizzle-orm";
+import { sendWebPushNotification } from "../lib/web-push";
 
 const router: IRouter = Router();
+
+async function processSessionReminders() {
+  const now = new Date();
+  const reminderWindowStart = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const reminderWindowEnd = new Date(now.getTime() + 48 * 60 * 60 * 1000);
+  const dueSessions = await db
+    .select({
+      id: sessionsTable.id,
+      tutorId: sessionsTable.tutorId,
+      studentId: sessionsTable.studentId,
+      subject: sessionsTable.subject,
+      scheduledAt: sessionsTable.scheduledAt,
+    })
+    .from(sessionsTable)
+    .where(and(
+      eq(sessionsTable.status, "confirmed"),
+      eq(sessionsTable.isGroupSession, false),
+      gte(sessionsTable.scheduledAt, reminderWindowStart),
+      lte(sessionsTable.scheduledAt, reminderWindowEnd),
+      isNull(sessionsTable.reminderSentAt)
+    ));
+
+  let sessionsReminded = 0;
+  for (const session of dueSessions) {
+    const reminderTime = session.scheduledAt.toLocaleString("en-NG", {
+      timeZone: "Africa/Lagos",
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    const recipients = [
+      {
+        userId: session.studentId,
+        title: "Session coming up",
+        message: `Your ${session.subject} session starts ${reminderTime}. Open My Sessions to join.`,
+        link: "/student/sessions",
+      },
+      {
+        userId: session.tutorId,
+        title: "Session coming up",
+        message: `Your ${session.subject} session starts ${reminderTime}. Open My Sessions to prepare.`,
+        link: "/tutor/sessions",
+      },
+    ];
+
+    const claimed = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(sessionsTable)
+        .set({ reminderSentAt: now })
+        .where(and(
+          eq(sessionsTable.id, session.id),
+          isNull(sessionsTable.reminderSentAt)
+        ))
+        .returning({ id: sessionsTable.id });
+      if (!updated) return false;
+
+      await tx.insert(notificationsTable).values(
+        recipients.map(({ userId, title, message, link }) => ({
+          userId,
+          type: "session_reminder",
+          title,
+          message,
+          link,
+        }))
+      );
+      return true;
+    });
+
+    if (!claimed) continue;
+    sessionsReminded += 1;
+    for (const recipient of recipients) {
+      try {
+        await sendWebPushNotification(recipient.userId, recipient.title, recipient.message, recipient.link);
+      } catch (err) {
+        console.warn("Could not send session reminder push notification", { sessionId: session.id, err });
+      }
+    }
+  }
+
+  return sessionsReminded;
+}
 
 router.use(healthRouter);
 router.use("/stats", statsRouter);
@@ -69,12 +156,14 @@ router.get("/cron/process-email-queue", (req, res, next) => {
   }
 
   requireAdmin(req, res, () => next());
-}, async (_req, res) => {
+}, async (req, res) => {
   try {
     const result = await processEmailQueue(85);
-    res.json({ success: true, result });
+    const sessionsReminded = await processSessionReminders();
+    res.json({ success: true, result, sessionsReminded });
   } catch (err) {
-    res.status(500).json({ error: "Failed to process email queue" });
+    req.log.error({ err }, "scheduled worker failed");
+    res.status(500).json({ error: "Failed to run scheduled tasks" });
   }
 });
 

@@ -247,6 +247,18 @@ export default function StudentSessionsPage() {
         ) : (
           sessions.map((session) => {
             const isPaid = (session as any).isPaid === 1;
+            const statusLabel = session.status === "pending"
+              ? (isPaid ? "Waiting for tutor" : "Payment needed")
+              : session.status.charAt(0).toUpperCase() + session.status.slice(1);
+            const statusMessage = session.status === "pending"
+              ? (isPaid
+                ? "Payment received. The tutor still needs to approve this booking."
+                : "Complete payment to send this booking request to the tutor.")
+              : session.status === "confirmed"
+                ? "Confirmed. You can join the call at the scheduled time."
+                : session.status === "cancelled"
+                  ? "This booking was cancelled."
+                  : "";
 
             return (
               <div
@@ -260,20 +272,16 @@ export default function StudentSessionsPage() {
                         statusColors[session.status] ?? ""
                       }`}
                     >
-                      {session.status}
+                      {statusLabel}
                     </span>
-                    {isPaid ? (
+                    {isPaid && session.status !== "cancelled" ? (
                       <span className="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                         <BadgeCheck className="w-3.5 h-3.5" /> Paid Upfront
                       </span>
                     ) : null}
-                    {session.status === "pending" && isPaid && (
-                      <span className="text-[11px] font-medium text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> Awaiting Tutor Approval
-                      </span>
-                    )}
                     <span className="text-white font-bold text-base tracking-tight">{session.subject}</span>
                   </div>
+                  {statusMessage && <p className="text-xs text-muted-foreground">{statusMessage}</p>}
                   <p className="text-muted-foreground text-xs">
                     Tutor: <strong className="text-white">{session.tutorName}</strong>
                   </p>

@@ -20,6 +20,7 @@ export async function ensureDbSchema() {
     schemaPromise = (async () => {
       try {
         await db.execute(sql`ALTER TABLE session_participants ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'accepted'`);
+        await db.execute(sql`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMP`);
         await db.execute(sql`CREATE TABLE IF NOT EXISTS session_guest_participants (
           id SERIAL PRIMARY KEY,
           session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,

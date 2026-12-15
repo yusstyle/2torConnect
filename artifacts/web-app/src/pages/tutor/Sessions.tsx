@@ -170,21 +170,32 @@ export default function TutorSessionsPage() {
             const isPaid = (session as any).isPaid === 1;
             const liveUrl = (session as any).liveUrl;
             const canComplete = now >= new Date(session.scheduledAt).getTime() + session.durationMinutes * 60_000;
+            const statusLabel = session.status === "pending"
+              ? (isPaid ? "Needs your approval" : "Waiting for student payment")
+              : session.status.charAt(0).toUpperCase() + session.status.slice(1);
+            const statusMessage = session.status === "pending"
+              ? (isPaid
+                ? "Payment received. Review this request and confirm it to finalize the session."
+                : "The student has not completed payment yet.")
+              : session.status === "confirmed"
+                ? "Confirmed. Start the session at the scheduled time."
+                : "";
 
             return (
               <div key={session.id} className="glass-panel rounded-2xl p-5 flex flex-col sm:flex-row sm:items-start gap-4">
                 <div className="flex-1 space-y-2 min-w-0">
                   <div className="flex items-center gap-3 flex-wrap">
                     <span className={`px-3 py-1 rounded-full text-xs font-semibold ${statusColors[session.status] ?? ""}`}>
-                      {session.status}
+                      {statusLabel}
                     </span>
-                    {isPaid && (
+                    {isPaid && session.status !== "cancelled" && (
                       <span className="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                         <BadgeCheck className="w-3.5 h-3.5" /> PAID UPFRONT
                       </span>
                     )}
                     <span className="text-white font-semibold">{session.subject}</span>
                   </div>
+                  {statusMessage && <p className="text-xs text-muted-foreground">{statusMessage}</p>}
                   <p className="text-muted-foreground text-sm">Student: <span className="text-white">{session.studentName}</span></p>
                   <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
                     <span className="flex items-center gap-1">
@@ -213,10 +224,12 @@ export default function TutorSessionsPage() {
                 <div className="flex flex-wrap gap-2 shrink-0">
                   {session.status === "pending" && (
                     <>
-                      <button onClick={() => setConfirmingId(session.id)}
-                        className="flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-colors text-sm font-semibold border border-emerald-500/20">
-                        <CheckCircle className="w-4 h-4" /> Confirm
-                      </button>
+                      {isPaid && (
+                        <button onClick={() => setConfirmingId(session.id)}
+                          className="flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-colors text-sm font-semibold border border-emerald-500/20">
+                          <CheckCircle className="w-4 h-4" /> Confirm
+                        </button>
+                      )}
                       <button onClick={() => {
                         const msg = isPaid
                           ? "Decline this booking? The student paid upfront, so they will be automatically refunded 100% to their wallet."

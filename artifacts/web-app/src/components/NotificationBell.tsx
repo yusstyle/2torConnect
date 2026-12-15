@@ -27,6 +27,7 @@ const TYPE_COLORS: Record<string, string> = {
   referral: "bg-green-500/20 text-green-400",
   session: "bg-accent/20 text-accent",
   session_request: "bg-emerald-500/20 text-emerald-400",
+  session_reminder: "bg-blue-500/20 text-blue-300",
   payment_received: "bg-emerald-500/20 text-emerald-400",
   default: "bg-white/10 text-muted-foreground",
 };
