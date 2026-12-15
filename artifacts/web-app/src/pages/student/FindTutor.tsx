@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { useAuthStore } from "@/lib/auth";
-import { Search, Star, BookOpen, MessageSquare, Loader2, Filter, X, ChevronDown, CreditCard, ShieldCheck, CheckCircle2 } from "lucide-react";
+import { Search, Star, BookOpen, MessageSquare, Loader2, Filter, X, ChevronDown, CreditCard, ShieldCheck, CheckCircle2, CalendarDays, Clock } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TutorVoiceIntroPlayer } from "@/components/TutorVoiceIntro";
 import { useToast } from "@/hooks/use-toast";
@@ -15,6 +15,58 @@ interface Tutor {
   id: number; userId: number; name: string; university?: string; department?: string;
   subjects?: string[]; rating?: string; hourlyRate?: string; aboutYou?: string;
   avatarUrl?: string; totalSessions?: number; isVerified?: boolean;
+}
+
+interface TutorAvailabilitySlot {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  isAvailable?: boolean | null;
+}
+
+const DAYS_OF_WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function getLagosDateValue(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+  return `${year}-${month}-${day}`;
+}
+
+function getLagosMinuteOfDay(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Lagos",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  return Number(parts.find((part) => part.type === "hour")?.value) * 60 +
+    Number(parts.find((part) => part.type === "minute")?.value);
+}
+
+function timeToMinutes(time: string) {
+  const [hours, minutes] = time.slice(0, 5).split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function minutesToTime(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
+function formatAvailabilityTime(time: string) {
+  const [hours, minutes] = time.slice(0, 5).split(":").map(Number);
+  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function StarDisplay({ rating, size = "sm" }: { rating?: string | number | null; size?: "sm" | "md" }) {
@@ -442,23 +494,82 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
   const [durationMinutes, setDurationMinutes] = useState(60);
   const [notes, setNotes] = useState("");
   const [booking, setBooking] = useState(false);
+  const [availability, setAvailability] = useState<TutorAvailabilitySlot[]>([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(true);
+  const [availabilityError, setAvailabilityError] = useState("");
 
   const hourlyRate = Number(tutor.hourlyRate || 0);
   const totalAmount = Math.round(hourlyRate * (durationMinutes / 60));
+
+  useEffect(() => {
+    let active = true;
+    setAvailabilityLoading(true);
+    setAvailabilityError("");
+
+    fetch(`${API}/tutors/${tutor.userId}/availability`)
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not load tutor availability");
+        return data as { slots?: TutorAvailabilitySlot[] };
+      })
+      .then((data) => {
+        if (active) setAvailability((data.slots ?? []).filter((slot) => slot.isAvailable !== false));
+      })
+      .catch((error: unknown) => {
+        if (active) setAvailabilityError(error instanceof Error ? error.message : "Could not load tutor availability");
+      })
+      .finally(() => {
+        if (active) setAvailabilityLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [tutor.userId]);
+
+  const selectedDate = date ? new Date(`${date}T12:00:00Z`) : null;
+  const selectedDaySlot = selectedDate
+    ? availability.find((slot) => slot.dayOfWeek === selectedDate.getUTCDay())
+    : undefined;
+  const slotStart = selectedDaySlot ? timeToMinutes(selectedDaySlot.startTime) : 0;
+  const slotEnd = selectedDaySlot ? timeToMinutes(selectedDaySlot.endTime) : 0;
+  const durationFits = !!selectedDaySlot && slotEnd - slotStart >= durationMinutes;
+  const today = getLagosDateValue();
+  const currentMinute = getLagosMinuteOfDay() + 1;
+  const earliestTime = Math.max(slotStart, date === today ? currentMinute : slotStart);
+  const latestTime = slotEnd - durationMinutes;
+  const allowedMinTime = durationFits && earliestTime <= latestTime ? minutesToTime(earliestTime) : undefined;
+  const allowedMaxTime = durationFits && earliestTime <= latestTime ? minutesToTime(latestTime) : undefined;
+  const selectedTimeIsAvailable =
+    !!selectedDaySlot &&
+    !!time &&
+    timeToMinutes(time) >= slotStart &&
+    timeToMinutes(time) + durationMinutes <= slotEnd &&
+    (date !== today || timeToMinutes(time) >= currentMinute);
+  const canBook = !availabilityLoading && !availabilityError && selectedTimeIsAvailable;
 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !token) return;
+    if (!canBook) {
+      toast({
+        variant: "destructive",
+        title: "Choose an available time",
+        description: "Select a future time within the tutor's listed availability.",
+      });
+      return;
+    }
     if (totalAmount <= 0) {
       toast({ variant: "destructive", title: "Cannot Book", description: "This tutor has not set a valid session rate." });
       return;
     }
 
     setBooking(true);
+    let createdSessionId: number | null = null;
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
     try {
-      const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
-      const scheduledAt = new Date(`${date}T${time}`).toISOString();
+      const scheduledAt = new Date(`${date}T${time}:00+01:00`).toISOString();
 
 
       // Path B: Pay directly with Card / Paystack
@@ -475,6 +586,7 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
       });
       const session = await created.json();
       if (!created.ok) throw new Error(session.message || session.error || "Could not create booking.");
+      createdSessionId = Number(session.id);
 
       const checkout = await fetch(`${API}/sessions/${session.id}/paystack-initiate`, { method: "POST", headers });
       const payment = await checkout.json();
@@ -482,7 +594,24 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
 
       window.location.href = payment.checkoutUrl;
     } catch (err: any) {
-      toast({ variant: "destructive", title: "Booking payment failed", description: err.message || "Could not book session." });
+      let cleanupNotice = "";
+      if (createdSessionId) {
+        try {
+          const cancelled = await fetch(`${API}/sessions/${createdSessionId}`, {
+            method: "PATCH",
+            headers,
+            body: JSON.stringify({ status: "cancelled" }),
+          });
+          if (!cancelled.ok) cleanupNotice = " Check My Sessions to cancel the unpaid request before trying again.";
+        } catch {
+          cleanupNotice = " Check My Sessions to cancel the unpaid request before trying again.";
+        }
+      }
+      toast({
+        variant: "destructive",
+        title: "Booking payment failed",
+        description: `${err.message || "Could not book session."}${cleanupNotice}`,
+      });
       setBooking(false);
     }
   };
@@ -492,12 +621,12 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-white">Book & Pay Upfront</h2>
-              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                Guaranteed
+              <h2 className="text-xl font-bold text-white">Request & Pay</h2>
+              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                Tutor approval required
               </span>
             </div>
-            <p className="text-muted-foreground text-xs mt-0.5">with {tutor.name} • ₦{hourlyRate.toLocaleString()}/hr</p>
+            <p className="text-muted-foreground text-xs mt-0.5">with {tutor.name} · ₦{hourlyRate.toLocaleString()}/hr</p>
           </div>
           <button onClick={onClose} className="p-1 rounded-full text-muted-foreground hover:text-white hover:bg-white/10 transition-colors">
             <X className="w-5 h-5" />
@@ -516,12 +645,59 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-white/80 mb-1.5">Date</label>
-              <input type="date" required value={date} onChange={e => setDate(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-3.5 text-white focus:border-accent focus:outline-none text-sm" />
+              <input
+                type="date"
+                required
+                min={today}
+                value={date}
+                onChange={e => { setDate(e.target.value); setTime(""); }}
+                disabled={availabilityLoading || availability.length === 0}
+                className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-3.5 text-white focus:border-accent focus:outline-none text-sm disabled:opacity-50"
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-white/80 mb-1.5">Start Time</label>
-              <input type="time" required value={time} onChange={e => setTime(e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-3.5 text-white focus:border-accent focus:outline-none text-sm" />
+              <input
+                type="time"
+                required
+                min={allowedMinTime}
+                max={allowedMaxTime}
+                value={time}
+                onChange={e => setTime(e.target.value)}
+                disabled={!durationFits || !allowedMinTime}
+                className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-3.5 text-white focus:border-accent focus:outline-none text-sm disabled:opacity-50"
+              />
             </div>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs">
+            {availabilityLoading ? (
+              <p className="flex items-center gap-2 text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" />Loading tutor availability…</p>
+            ) : availabilityError ? (
+              <p role="alert" className="text-red-300">{availabilityError}</p>
+            ) : availability.length === 0 ? (
+              <p className="text-amber-200">This tutor has not set availability yet. Message them to arrange a time.</p>
+            ) : (
+              <>
+                <p className="flex items-center gap-1.5 font-semibold text-white/80 mb-1.5">
+                  <CalendarDays className="w-3.5 h-3.5 text-emerald-400" />
+                  Available days and times · Nigeria time (WAT)
+                </p>
+                <p className="text-muted-foreground">
+                  {availability.map((slot) =>
+                    `${DAYS_OF_WEEK[slot.dayOfWeek]} ${formatAvailabilityTime(slot.startTime)}–${formatAvailabilityTime(slot.endTime)}`
+                  ).join(" · ")}
+                </p>
+                {date && !selectedDaySlot && (
+                  <p className="text-amber-200 mt-1.5">The tutor is not available on this day. Choose another date.</p>
+                )}
+                {selectedDaySlot && !durationFits && (
+                  <p className="text-amber-200 mt-1.5">The selected session duration does not fit within this availability window.</p>
+                )}
+                {selectedDaySlot && durationFits && date === today && !allowedMinTime && (
+                  <p className="text-amber-200 mt-1.5">No time remains in today’s availability. Choose another date.</p>
+                )}
+              </>
+            )}
           </div>
 
           {/* Duration Selector */}
@@ -536,7 +712,7 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
                 <button
                   key={opt.mins}
                   type="button"
-                  onClick={() => setDurationMinutes(opt.mins)}
+                  onClick={() => { setDurationMinutes(opt.mins); setTime(""); }}
                   className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
                     durationMinutes === opt.mins
                       ? "bg-accent/20 border-accent text-accent shadow-sm"
@@ -564,7 +740,7 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
           {/* Pricing & Fee Summary */}
           <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-3.5 space-y-2">
             <div className="flex justify-between items-center">
-              <span className="text-xs text-muted-foreground">Session Fee ({durationMinutes} mins)</span>
+              <span className="text-xs text-muted-foreground">Total session fee · {durationMinutes} minutes</span>
               <span className="text-lg font-black text-emerald-400">
                 ₦{totalAmount.toLocaleString()}
               </span>
@@ -597,6 +773,10 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
               </span>
             </div>
           </div>
+          <div className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-muted-foreground">
+            <Clock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <span>After payment, the request appears in My Sessions. The tutor must approve it before the session is confirmed and the call can be joined.</span>
+          </div>
 
           <div className="flex gap-3 pt-1">
             <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-white/10 text-white text-xs font-medium hover:bg-white/5 transition-colors">
@@ -604,7 +784,7 @@ function BookingModal({ tutor, onClose }: { tutor: Tutor; onClose: () => void })
             </button>
             <button
               type="submit"
-              disabled={booking || totalAmount <= 0}
+              disabled={booking || totalAmount <= 0 || !canBook}
               className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 text-black font-extrabold text-xs hover:opacity-90 flex justify-center items-center gap-1.5 disabled:opacity-50 transition-all shadow-lg shadow-emerald-500/20"
             >
               {booking ? (

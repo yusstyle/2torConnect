@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { sessionsTable, transactionsTable, usersTable, studentsTable, tutorsTable } from "@workspace/db";
-import { eq, and, count, or } from "drizzle-orm";
+import { sessionsTable, transactionsTable, usersTable, studentsTable, tutorsTable, availabilityTable } from "@workspace/db";
+import { eq, and, count, or, ne, sql } from "drizzle-orm";
 import { CreateSessionBody, UpdateSessionBody } from "@workspace/api-zod";
 import { requireAuth } from "../lib/auth-middleware";
 import {
@@ -73,6 +73,47 @@ router.post("/", requireAuth, async (req: any, res) => {
     const duration = body.durationMinutes ?? 60;
     const hourly = Number(tutorProfile.hourlyRate);
     const calculatedAmount = Math.round(hourly * (duration / 60));
+    const scheduledAt = new Date(body.scheduledAt);
+    if (!Number.isInteger(duration) || duration <= 0) {
+      res.status(400).json({ error: "Session duration must be a positive number of minutes" });
+      return;
+    }
+    if (scheduledAt.getTime() <= Date.now()) {
+      res.status(400).json({ error: "Choose a future session time" });
+      return;
+    }
+
+    const lagosParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Africa/Lagos",
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(scheduledAt);
+    const weekday = lagosParts.find((part) => part.type === "weekday")?.value;
+    const dayOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(weekday ?? "");
+    const requestedStartMinutes =
+      Number(lagosParts.find((part) => part.type === "hour")?.value) * 60 +
+      Number(lagosParts.find((part) => part.type === "minute")?.value);
+    const [availability] = await db
+      .select()
+      .from(availabilityTable)
+      .where(and(
+        eq(availabilityTable.tutorId, body.tutorId),
+        eq(availabilityTable.dayOfWeek, dayOfWeek),
+        eq(availabilityTable.isAvailable, true)
+      ))
+      .limit(1);
+    const availabilityStart = availability ? Number(availability.startTime.slice(0, 2)) * 60 + Number(availability.startTime.slice(3, 5)) : -1;
+    const availabilityEnd = availability ? Number(availability.endTime.slice(0, 2)) * 60 + Number(availability.endTime.slice(3, 5)) : -1;
+    if (
+      !availability ||
+      requestedStartMinutes < availabilityStart ||
+      requestedStartMinutes + duration > availabilityEnd
+    ) {
+      res.status(400).json({ error: "Choose a time within the tutor's availability (Nigeria time, WAT)" });
+      return;
+    }
 
     // Wallet balance is not accepted as a bypass for Paystack verification.
     if ((body as any).payWithWallet) {
@@ -84,17 +125,40 @@ router.post("/", requireAuth, async (req: any, res) => {
     }
 
     // Booking is created unpaid; payment must be completed through Paystack.
-    const [session] = await db.insert(sessionsTable).values({
-      tutorId: body.tutorId,
-      studentId,
-      subject: body.subject,
-      scheduledAt: new Date(body.scheduledAt),
-      durationMinutes: duration,
-      amount: String(calculatedAmount),
-      notes: body.notes ?? null,
-      status: "pending",
-      isPaid: 0,
-    }).returning();
+    const sessionEnd = new Date(scheduledAt.getTime() + duration * 60_000);
+    const bookingResult = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM users WHERE id = ${body.tutorId} FOR UPDATE`);
+      const [conflict] = await tx
+        .select({ id: sessionsTable.id })
+        .from(sessionsTable)
+        .where(and(
+          eq(sessionsTable.tutorId, body.tutorId),
+          ne(sessionsTable.status, "cancelled"),
+          sql`${sessionsTable.scheduledAt} < ${sessionEnd}`,
+          sql`${sessionsTable.scheduledAt} + (${sessionsTable.durationMinutes} * interval '1 minute') > ${scheduledAt}`
+        ))
+        .limit(1);
+
+      if (conflict) return { error: "This tutor already has a session at that time. Choose another time." };
+
+      const [session] = await tx.insert(sessionsTable).values({
+        tutorId: body.tutorId,
+        studentId,
+        subject: body.subject,
+        scheduledAt,
+        durationMinutes: duration,
+        amount: String(calculatedAmount),
+        notes: body.notes ?? null,
+        status: "pending",
+        isPaid: 0,
+      }).returning();
+      return { session };
+    });
+    if ("error" in bookingResult) {
+      res.status(409).json({ error: bookingResult.error });
+      return;
+    }
+    const { session } = bookingResult;
     const enriched = await enrichSession(session);
 
     res.status(201).json(enriched);
