@@ -123,6 +123,19 @@ export default function CgpaCalculatorPage() {
   const [prevUnits, setPrevUnits] = useState<string>("36");
   const [targetGoal, setTargetGoal] = useState<number>(4.50);
 
+  const parsedPrevCgpa = Number(prevCgpa);
+  const parsedPrevUnits = Number(prevUnits);
+  const prevCgpaIsValid =
+    prevCgpa.trim() !== "" &&
+    Number.isFinite(parsedPrevCgpa) &&
+    parsedPrevCgpa >= 0 &&
+    parsedPrevCgpa <= 5;
+  const prevUnitsIsValid =
+    prevUnits.trim() !== "" &&
+    Number.isSafeInteger(parsedPrevUnits) &&
+    parsedPrevUnits >= 0;
+  const previousValuesAreValid = !includePrevious || (prevCgpaIsValid && prevUnitsIsValid);
+
   // Add course row
   const addCourse = () => {
     setCourses(prev => [
@@ -182,9 +195,7 @@ export default function CgpaCalculatorPage() {
     let cumulativeUnits = totalUnits;
     let cumulativePoints = totalPoints;
 
-    if (includePrevious) {
-      const parsedPrevCgpa = parseFloat(prevCgpa) || 0;
-      const parsedPrevUnits = parseFloat(prevUnits) || 0;
+    if (includePrevious && previousValuesAreValid) {
       const prevPoints = parsedPrevCgpa * parsedPrevUnits;
 
       cumulativeUnits = totalUnits + parsedPrevUnits;
@@ -200,23 +211,30 @@ export default function CgpaCalculatorPage() {
       cumulativePoints,
       cumulativeGpa: Number(cumulativeGpa.toFixed(2)),
     };
-  }, [courses, includePrevious, prevCgpa, prevUnits]);
+  }, [courses, includePrevious, parsedPrevCgpa, parsedPrevUnits, previousValuesAreValid]);
 
   // Target GPA Gap Analysis
   const targetGapAnalysis = useMemo(() => {
+    if (!previousValuesAreValid) {
+      return {
+        status: "invalid",
+        message: "Enter a CGPA from 0 to 5 and a whole number of previous credit units to calculate your cumulative result.",
+      };
+    }
+
     const currentCgpa = semesterCalculations.cumulativeGpa;
     const diff = Number((targetGoal - currentCgpa).toFixed(2));
     if (diff <= 0) {
       return {
         status: "achieved",
-        message: `🎉 Outstanding! Your projected CGPA (${currentCgpa.toFixed(2)}) meets or surpasses your goal of ${targetGoal.toFixed(2)}!`,
+        message: `Your projected CGPA (${currentCgpa.toFixed(2)}) meets or exceeds your goal of ${targetGoal.toFixed(2)}.`,
       };
     }
     return {
       status: "needed",
-      message: `You are currently ${diff} points shy of ${targetGoal.toFixed(2)}. Upgrading 1 or 2 grades from B/C to A will push your CGPA across the finish line!`,
+      message: `Your projected CGPA is ${diff} points below your goal of ${targetGoal.toFixed(2)}. Adjust your course grades to explore how they affect your projection; the improvement depends on each course's credit units and your previous results.`,
     };
-  }, [semesterCalculations, targetGoal]);
+  }, [previousValuesAreValid, semesterCalculations, targetGoal]);
 
   // Identify courses where tutor support could elevate grade
   const struggleCourses = courses.filter(c => ["C", "D", "E", "F"].includes(c.grade));
@@ -224,6 +242,15 @@ export default function CgpaCalculatorPage() {
   const degreeClass = getDegreeClass(semesterCalculations.cumulativeGpa);
 
   const handleShareWhatsApp = () => {
+    if (!previousValuesAreValid) {
+      toast({
+        variant: "destructive",
+        title: "Check previous semester values",
+        description: "Enter a CGPA from 0 to 5 and a whole number of previous credit units before sharing.",
+      });
+      return;
+    }
+
     const msg =
       `📊 *My University CGPA Projection (Nigerian 5.0 Scale)*\n\n` +
       `🎯 *Projected CGPA:* ${semesterCalculations.cumulativeGpa.toFixed(2)} / 5.00\n` +
@@ -255,6 +282,10 @@ export default function CgpaCalculatorPage() {
             </h1>
             <p className="text-sm text-muted-foreground max-w-2xl">
               Track your semester GPA, calculate cumulative CGPA across UNILAG, ABU, UNN, UI, OAU, LASU, and Covenant, and simulate target grades to graduate with First Class Honours.
+            </p>
+            <p className="flex items-start gap-2 text-xs text-amber-300">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              The starting course values are examples. Replace them with your own before relying on or sharing the results.
             </p>
           </div>
 
@@ -288,7 +319,7 @@ export default function CgpaCalculatorPage() {
             </span>
             <div className="mt-3 flex items-baseline gap-2">
               <span className="text-5xl font-black text-white tracking-tight">
-                {semesterCalculations.cumulativeGpa.toFixed(2)}
+                {previousValuesAreValid ? semesterCalculations.cumulativeGpa.toFixed(2) : "—"}
               </span>
               <span className="text-lg text-muted-foreground font-semibold">/ 5.00</span>
             </div>
@@ -297,13 +328,17 @@ export default function CgpaCalculatorPage() {
           <div className="mt-6 pt-4 border-t border-white/10 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted-foreground">Class of Degree:</span>
-              <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${degreeClass.badge}`}>
-                {degreeClass.icon} {degreeClass.title}
-              </span>
+              {previousValuesAreValid ? (
+                <span className={`px-2.5 py-1 rounded-lg text-xs font-bold ${degreeClass.badge}`}>
+                  {degreeClass.icon} {degreeClass.title}
+                </span>
+              ) : (
+                <span className="text-xs text-amber-300">Check previous semester values</span>
+              )}
             </div>
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Total Units: {semesterCalculations.cumulativeUnits}</span>
-              <span>Total Points: {semesterCalculations.cumulativePoints}</span>
+              <span>Total Units: {previousValuesAreValid ? semesterCalculations.cumulativeUnits : "—"}</span>
+              <span>Total Points: {previousValuesAreValid ? semesterCalculations.cumulativePoints : "—"}</span>
             </div>
           </div>
         </div>
@@ -406,9 +441,16 @@ export default function CgpaCalculatorPage() {
                 max="5.00"
                 value={prevCgpa}
                 onChange={(e) => setPrevCgpa(e.target.value)}
+                aria-invalid={includePrevious && !prevCgpaIsValid}
+                aria-describedby={includePrevious && !prevCgpaIsValid ? "previous-cgpa-error" : undefined}
                 placeholder="e.g. 4.15"
                 className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm focus:border-primary focus:outline-none"
               />
+              {includePrevious && !prevCgpaIsValid && (
+                <p id="previous-cgpa-error" className="text-xs text-rose-400 mt-1.5">
+                  Enter a CGPA from 0 to 5.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">
@@ -420,9 +462,16 @@ export default function CgpaCalculatorPage() {
                 min="0"
                 value={prevUnits}
                 onChange={(e) => setPrevUnits(e.target.value)}
+                aria-invalid={includePrevious && !prevUnitsIsValid}
+                aria-describedby={includePrevious && !prevUnitsIsValid ? "previous-units-error" : undefined}
                 placeholder="e.g. 36"
                 className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm focus:border-primary focus:outline-none"
               />
+              {includePrevious && !prevUnitsIsValid && (
+                <p id="previous-units-error" className="text-xs text-rose-400 mt-1.5">
+                  Enter a whole number of units greater than or equal to 0.
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -562,7 +611,7 @@ export default function CgpaCalculatorPage() {
                 </h3>
               </div>
               <p className="text-xs text-muted-foreground">
-                You have {struggleCourses.length} course(s) ({struggleCourses.map(c => c.code || "Course").join(", ")}) rated below an A. Our campus tutors specialize in turning C's and B's into 5.0 First Class grades!
+                You have {struggleCourses.length} course(s) ({struggleCourses.map(c => c.code || "Course").join(", ")}) currently graded C or lower. A campus tutor can help you strengthen those subjects.
               </p>
             </div>
 
