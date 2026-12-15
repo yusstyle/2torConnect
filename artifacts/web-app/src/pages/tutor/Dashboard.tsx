@@ -162,7 +162,7 @@ export default function TutorDashboardPage() {
               <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
               <div>
                 <p className="text-red-400 font-semibold text-sm">Application Not Approved</p>
-                <p className="text-muted-foreground text-xs mt-0.5">Your tutor application was not approved. Contact <span className="text-white">support@2torconnect.com</span> to re-apply.</p>
+                <p className="text-muted-foreground text-xs mt-0.5">Your tutor application was not approved. Email <a href="mailto:support@2torconnect.com" className="text-white hover:underline">support@2torconnect.com</a> to re-apply.</p>
               </div>
             </div>
           </div>

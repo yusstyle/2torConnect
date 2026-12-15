@@ -219,13 +219,13 @@ export default function ProfilePage() {
 
             {/* Quick Headset & Settings */}
             <div className="flex items-center gap-1 shrink-0">
-              <Link
-                href="/messages"
+              <a
+                href="mailto:support@2torconnect.com"
                 className="p-2.5 rounded-2xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors"
                 title="Help & Support"
               >
                 <Headphones className="w-4 h-4 text-emerald-400" />
-              </Link>
+              </a>
               <button
                 onClick={() => setShowEditModal(true)}
                 className="p-2.5 rounded-2xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors"
@@ -441,9 +441,9 @@ export default function ProfilePage() {
             <ChevronRight className="w-4 h-4 text-muted-foreground" />
           </button>
 
-          {/* Help & Contact Support (Mockup) */}
-          <button
-            onClick={() => setLocation("/messages")}
+          {/* Help & Contact Support */}
+          <a
+            href="mailto:support@2torconnect.com"
             className="w-full flex items-center justify-between p-3.5 hover:bg-white/5 rounded-2xl transition-colors text-left"
           >
             <div className="flex items-center gap-3">
@@ -451,12 +451,12 @@ export default function ProfilePage() {
                 <Headphones className="w-4 h-4" />
               </div>
               <div>
-                <span className="text-sm font-semibold text-white">Contact Support & FAQ</span>
-                <p className="text-[11px] text-muted-foreground">Reach our 24/7 student success team</p>
+                <span className="text-sm font-semibold text-white">Contact Support</span>
+                <p className="text-[11px] text-muted-foreground">Email our support team</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-muted-foreground" />
-          </button>
+          </a>
 
           {/* Edit Profile & Details */}
           <button

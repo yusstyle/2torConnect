@@ -66,8 +66,9 @@ interface Participant {
   status: "pending" | "accepted" | "declined";
   joinedAt: string;
   name: string;
-  username?: string;
-  avatarUrl?: string;
+  username?: string | null;
+  avatarUrl?: string | null;
+  isGuest?: boolean;
 }
 
 export default function GroupSessionsPage() {
@@ -859,18 +860,26 @@ function ManageGroupMembersModal({
     }
   };
 
-  const handleRemove = async (studentId: number, name: string) => {
-    setRemovingId(studentId);
+  const handleRemove = async (participant: Participant) => {
+    const removingKey = participant.isGuest ? -participant.id : participant.studentId;
+    setRemovingId(removingKey);
     try {
-      const r = await fetch(`${API}/groups/${session.id}/participants/${studentId}`, {
+      const path = participant.isGuest
+        ? `${API}/groups/${session.id}/guests/${participant.id}`
+        : `${API}/groups/${session.id}/participants/${participant.studentId}`;
+      const r = await fetch(path, {
         method: "DELETE",
         headers,
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Failed to remove participant");
 
-      toast({ title: "Removed", description: `${name} has been removed from this group.` });
-      setParticipants((prev) => prev.filter((p) => p.studentId !== studentId));
+      toast({ title: "Removed", description: `${participant.name} has been removed from this group.` });
+      setParticipants((prev) => prev.filter((p) =>
+        participant.isGuest
+          ? !(p.isGuest && p.id === participant.id)
+          : p.isGuest || p.studentId !== participant.studentId
+      ));
       onUpdated();
     } catch (err: any) {
       toast({ variant: "destructive", title: "Error", description: err.message });
@@ -973,7 +982,7 @@ function ManageGroupMembersModal({
 
               return (
                 <div
-                  key={p.id}
+                  key={`${p.isGuest ? "guest" : "member"}-${p.id}`}
                   className="flex items-center justify-between p-2.5 rounded-2xl bg-black/30 border border-white/5 hover:border-white/10 transition-colors"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -993,7 +1002,7 @@ function ManageGroupMembersModal({
                         {p.name}
                       </p>
                       <p className="text-[11px] text-muted-foreground truncate">
-                        {p.username ? `@${p.username}` : "student"}
+                        {p.isGuest ? "Guest" : p.username ? `@${p.username}` : "student"}
                       </p>
                     </div>
                   </div>
@@ -1016,8 +1025,8 @@ function ManageGroupMembersModal({
                     )}
 
                     <button
-                      onClick={() => handleRemove(p.studentId, p.name)}
-                      disabled={removingId === p.studentId}
+                      onClick={() => handleRemove(p)}
+                      disabled={removingId === (p.isGuest ? -p.id : p.studentId)}
                       className="p-1.5 text-muted-foreground hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
                       title={isPending ? "Cancel invitation" : "Remove participant"}
                     >

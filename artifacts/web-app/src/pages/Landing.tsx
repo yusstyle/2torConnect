@@ -552,7 +552,7 @@ export default function LandingPage() {
               <h4 className="text-white font-semibold mb-3 text-xs uppercase tracking-wider">Support</h4>
               <ul className="space-y-2 text-white/50 text-xs">
                 <li><Link href="/about" className="hover:text-white transition-colors">About 2torConnect</Link></li>
-                <li><Link href="/messages" className="hover:text-white transition-colors">Contact Support</Link></li>
+                <li><a href="mailto:support@2torconnect.com" className="hover:text-white transition-colors">Contact Support</a></li>
               </ul>
             </div>
             <div>

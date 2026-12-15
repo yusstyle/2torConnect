@@ -20,6 +20,7 @@ async function migrate() {
     { name: "referrals table", q: `CREATE TABLE IF NOT EXISTS referrals (id SERIAL PRIMARY KEY, referrer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, referred_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status referral_status NOT NULL DEFAULT 'credited', created_at TIMESTAMP DEFAULT NOW() NOT NULL)` },
     { name: "session_participants table", q: `CREATE TABLE IF NOT EXISTS session_participants (id SERIAL PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'accepted', joined_at TIMESTAMP DEFAULT NOW() NOT NULL)` },
     { name: "session_participants status column", q: `ALTER TABLE session_participants ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'accepted'` },
+    { name: "session_guest_participants table", q: `CREATE TABLE IF NOT EXISTS session_guest_participants (id SERIAL PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, display_name TEXT NOT NULL, access_token_hash TEXT NOT NULL UNIQUE, joined_at TIMESTAMP DEFAULT NOW() NOT NULL)` },
     { name: "groups table alias (session_participants already covers groups)", q: `SELECT 1` },
   ];
 

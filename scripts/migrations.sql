@@ -70,4 +70,12 @@ CREATE TABLE IF NOT EXISTS session_participants (
 
 ALTER TABLE session_participants ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'accepted';
 
+CREATE TABLE IF NOT EXISTS session_guest_participants (
+  id SERIAL PRIMARY KEY,
+  session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  display_name TEXT NOT NULL,
+  access_token_hash TEXT NOT NULL UNIQUE,
+  joined_at TIMESTAMP DEFAULT NOW() NOT NULL
+);
+
 SELECT 1;

@@ -16,3 +16,4 @@ export * from "./reviews";
 export * from "./assignments";
 export * from "./referrals";
 export * from "./session_participants";
+export * from "./session_guest_participants";

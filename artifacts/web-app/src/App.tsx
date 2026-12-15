@@ -48,6 +48,7 @@ import TutorAssignmentsPage from "@/pages/tutor/Assignments";
 import LeaderboardPage from "@/pages/Leaderboard";
 import ReferralPage from "@/pages/Referral";
 import GroupSessionsPage from "@/pages/GroupSessions";
+import PublicGroupSessionPage from "@/pages/PublicGroupSession";
 import PastQuestionsPage from "@/pages/PastQuestions";
 import CgpaCalculatorPage from "@/pages/CgpaCalculator";
 import WhiteboardPage from "@/pages/Whiteboard";
@@ -117,6 +118,7 @@ function Router() {
       <Route path="/leaderboard" component={LeaderboardPage} />
       <Route path="/referral" component={ReferralPage} />
       <Route path="/group-sessions" component={GroupSessionsPage} />
+      <Route path="/group-session/:id" component={PublicGroupSessionPage} />
       <Route path="/past-questions" component={PastQuestionsPage} />
       <Route path="/cgpa-calculator" component={CgpaCalculatorPage} />
       <Route path="/whiteboard" component={WhiteboardPage} />

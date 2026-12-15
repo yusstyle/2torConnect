@@ -34,6 +34,13 @@ export function shareGroupSessionToWhatsApp(session: {
     : null;
 
   const spotsText = spotsLeft !== null ? `\n🔥 Only *${spotsLeft} seats remaining!*` : "";
+  const isPaid = Number(session.amount || 0) > 0;
+  const joinUrl = isPaid
+    ? "https://www.2torconnect.com/group-sessions"
+    : `https://www.2torconnect.com/group-session/${session.id}`;
+  const joinText = isPaid
+    ? "Sign in to view and join this group session:"
+    : "Join this free group session without an account:";
 
   const message =
     `🎓 *2torConnect Group Revision Class*\n\n` +
@@ -41,8 +48,8 @@ export function shareGroupSessionToWhatsApp(session: {
     `👨‍🏫 *Tutor:* ${session.tutorName}\n` +
     `⏰ *Date & Time:* ${dateStr}\n` +
     `💳 *Fee:* ${price}${spotsText}\n\n` +
-    `👇 *Join the live class & reserve your seat here:*\n` +
-    `https://www.2torconnect.com/group-sessions\n\n` +
+    `👇 *${joinText}*\n` +
+    `${joinUrl}\n\n` +
     `_Powered by 2torConnect — Nigeria's #1 University Peer Learning Network_`;
 
   window.open(getWhatsAppUrl(message), "_blank");

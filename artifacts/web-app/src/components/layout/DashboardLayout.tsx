@@ -309,8 +309,8 @@ export function DashboardLayout({ children, role: roleProp, title }: DashboardLa
 
         {/* Right: Help/Support + Wallet + App + Notification bell */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <Link
-            href="/messages"
+          <a
+            href="mailto:support@2torconnect.com"
             className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors relative"
             title="Help & Support"
           >
@@ -318,7 +318,7 @@ export function DashboardLayout({ children, role: roleProp, title }: DashboardLa
             <span className="absolute -top-1 -right-1 text-[8px] font-black px-1 rounded-full bg-emerald-500 text-black leading-tight">
               HELP
             </span>
-          </Link>
+          </a>
           <Link
             href={user.role === "tutor" ? "/tutor/earnings" : "/student/wallet"}
             className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-emerald-400 hover:text-emerald-300 transition-colors"

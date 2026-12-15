@@ -51,7 +51,7 @@ export default function SponsorDashboard() {
               <div>
                 <p className="text-red-400 font-semibold">Verification Not Approved</p>
                 <p className="text-muted-foreground text-sm mt-0.5">Your ID document could not be verified. This may be because the document was unclear or did not match the name provided.</p>
-                <p className="text-muted-foreground text-sm mt-2">Please contact <span className="text-white">support@2torconnect.com</span> to resubmit your verification.</p>
+                <p className="text-muted-foreground text-sm mt-2">Please email <a href="mailto:support@2torconnect.com" className="text-white hover:underline">support@2torconnect.com</a> to resubmit your verification.</p>
               </div>
             </div>
           </div>
