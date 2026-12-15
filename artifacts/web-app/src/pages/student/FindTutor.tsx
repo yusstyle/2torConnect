@@ -5,6 +5,7 @@ import { useAuthStore } from "@/lib/auth";
 import { Search, Star, BookOpen, MessageSquare, Loader2, Filter, X, ChevronDown, CreditCard, ShieldCheck, CheckCircle2, CalendarDays, Clock } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TutorVoiceIntroPlayer } from "@/components/TutorVoiceIntro";
+import ReviewModal from "@/components/ReviewModal";
 import { useToast } from "@/hooks/use-toast";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -402,84 +403,6 @@ function TutorCard({ tutor, onBook, onMessage, onReview }: { tutor: Tutor; onBoo
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-function ReviewModal({ tutorId, onClose }: { tutorId: number; onClose: () => void }) {
-  const { token } = useAuthStore();
-  const { toast } = useToast();
-  const [rating, setRating] = useState(0);
-  const [hover, setHover] = useState(0);
-  const [comment, setComment] = useState("");
-  const [saving, setSaving] = useState(false);
-  const headers = { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (rating === 0) { toast({ variant: "destructive", title: "Please select a rating" }); return; }
-    setSaving(true);
-    try {
-      const r = await fetch(`${API}/reviews`, {
-        method: "POST", headers,
-        body: JSON.stringify({ tutorId, rating, comment }),
-      });
-      if (!r.ok) throw new Error("Failed");
-      toast({ title: "Review submitted! 🌟", description: "Thank you for your feedback." });
-      onClose();
-    } catch { toast({ variant: "destructive", title: "Failed to submit review" }); }
-    finally { setSaving(false); }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 bg-background/80 backdrop-blur-sm" onClick={onClose}>
-      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="glass-panel w-full max-w-md rounded-3xl p-5 sm:p-6 max-h-[90dvh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold text-white">Rate this Tutor</h2>
-          <button onClick={onClose}><X className="w-5 h-5 text-muted-foreground hover:text-white" /></button>
-        </div>
-        <form onSubmit={submit} className="space-y-5">
-          <div className="text-center">
-            <p className="text-muted-foreground text-sm mb-4">How would you rate your experience?</p>
-            <div className="flex justify-center gap-2">
-              {[1,2,3,4,5].map(i => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setRating(i)}
-                  onMouseEnter={() => setHover(i)}
-                  onMouseLeave={() => setHover(0)}
-                  className="transition-transform hover:scale-110"
-                >
-                  <Star className={`w-9 h-9 ${i <= (hover || rating) ? "fill-yellow-400 text-yellow-400" : "fill-transparent text-white/20"} transition-colors`} />
-                </button>
-              ))}
-            </div>
-            {rating > 0 && (
-              <p className="text-sm font-semibold text-yellow-400 mt-2">
-                {["", "Poor", "Fair", "Good", "Great", "Excellent!"][rating]}
-              </p>
-            )}
-          </div>
-          <div>
-            <label className="block text-sm text-white/70 mb-1.5">Comment (optional)</label>
-            <textarea
-              value={comment}
-              onChange={e => setComment(e.target.value)}
-              rows={3}
-              className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-4 text-white focus:border-accent focus:outline-none text-sm resize-none"
-              placeholder="Share your experience with this tutor..."
-            />
-          </div>
-          <div className="flex gap-3">
-            <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-white/10 text-white text-sm hover:bg-white/5">Cancel</button>
-            <button type="submit" disabled={saving || rating === 0} className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold text-sm hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2">
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Star className="w-4 h-4" />}
-              Submit Review
-            </button>
-          </div>
-        </form>
-      </motion.div>
     </div>
   );
 }

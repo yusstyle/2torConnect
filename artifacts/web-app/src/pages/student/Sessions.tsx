@@ -19,10 +19,12 @@ import {
   Wallet,
   ShieldCheck,
   Zap,
+  Star,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { getApiUrl } from "@/lib/api";
 import { pingSessionWhatsApp } from "@/lib/whatsapp";
+import ReviewModal from "@/components/ReviewModal";
 
 const statusColors: Record<string, string> = {
   pending: "bg-yellow-500/20 text-yellow-400",
@@ -163,8 +165,43 @@ export default function StudentSessionsPage() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const [payingSession, setPayingSession] = useState<any | null>(null);
+  const [reviewingSession, setReviewingSession] = useState<{ id: number; tutorId: number; subject: string } | null>(null);
+  const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<number>>(() => new Set());
 
   const { data, isLoading, refetch } = useListSessions({ studentId: user?.id });
+
+  useEffect(() => {
+    let active = true;
+    setReviewedSessionIds(new Set());
+    if (!token) return;
+
+    fetch(`${getApiUrl()}/reviews/session-status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Failed to load review status");
+        return result;
+      })
+      .then((result: { sessionIds: Array<number | null> }) => {
+        if (active) {
+          setReviewedSessionIds(new Set(result.sessionIds.filter((id): id is number => id !== null)));
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast({
+            variant: "destructive",
+            title: "Couldn't load review status",
+            description: error instanceof Error ? error.message : "Please refresh and try again.",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token, toast]);
 
   // Handle Paystack redirect callback
   useEffect(() => {
@@ -221,6 +258,17 @@ export default function StudentSessionsPage() {
           onPaid={() => {
             setPayingSession(null);
             refetch();
+          }}
+        />
+      )}
+      {reviewingSession && (
+        <ReviewModal
+          tutorId={reviewingSession.tutorId}
+          sessionId={reviewingSession.id}
+          sessionSubject={reviewingSession.subject}
+          onClose={() => setReviewingSession(null)}
+          onSubmitted={() => {
+            setReviewedSessionIds((current) => new Set(current).add(reviewingSession.id));
           }}
         />
       )}
@@ -338,6 +386,27 @@ export default function StudentSessionsPage() {
                       <Video className="w-3.5 h-3.5" />
                       <span>Join Call</span>
                     </a>
+                  )}
+
+                  {session.status === "completed" && (
+                    reviewedSessionIds.has(session.id) ? (
+                      <span className="px-3 py-2.5 rounded-xl border border-yellow-500/20 text-yellow-400 text-xs font-semibold flex items-center gap-1.5">
+                        <Star className="w-3.5 h-3.5 fill-current" />
+                        Reviewed
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => setReviewingSession({
+                          id: session.id,
+                          tutorId: session.tutorId,
+                          subject: session.subject,
+                        })}
+                        className="px-3 py-2.5 rounded-xl border border-yellow-500/30 text-yellow-400 hover:bg-yellow-500/10 transition-colors text-xs font-semibold flex items-center gap-1.5"
+                      >
+                        <Star className="w-3.5 h-3.5" />
+                        Leave a review
+                      </button>
+                    )
                   )}
 
                   {session.status === "pending" && (
