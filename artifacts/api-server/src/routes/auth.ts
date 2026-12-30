@@ -313,6 +313,19 @@ router.post("/login", authRateLimiter, async (req, res) => {
       return;
     }
 
+    if (user.status !== "active") {
+      await logSecurityEvent({
+        eventType: "unauthorized_probe",
+        severity: "warning",
+        ipAddress,
+        userAgent,
+        email: normalizedEmail,
+        details: `Suspended/inactive account attempted login (${user.status})`,
+      });
+      res.status(403).json({ error: "Account is suspended or inactive. Please contact support." });
+      return;
+    }
+
     // Login successful
     recordSuccessfulLogin(normalizedEmail);
     await logSecurityEvent({
@@ -398,6 +411,9 @@ router.post("/verify-otp", authRateLimiter, async (req, res) => {
     const [user] = await db.select().from(usersTable).where(eq(usersTable.email, normalizedEmail)).limit(1);
     if (!user) {
       res.status(404).json({ error: "User not found" }); return;
+    }
+    if (user.status !== "active") {
+      res.status(403).json({ error: "Account is suspended or inactive. Please contact support." }); return;
     }
 
     await db.update(usersTable).set({ lastLogin: new Date() }).where(eq(usersTable.id, user.id));

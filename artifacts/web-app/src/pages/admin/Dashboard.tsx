@@ -3,12 +3,23 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useGetAdminStats } from "@workspace/api-client-react";
 import {
   Users, GraduationCap, BookOpen, CreditCard, TrendingUp,
-  Shield, ShieldAlert, ShieldCheck, RefreshCw, AlertTriangle, Lock, Eye, Terminal, Clock, Globe
+  Shield, ShieldAlert, ShieldCheck, RefreshCw, AlertTriangle, Lock, Eye, Terminal, Clock, Globe,
+  ArrowUpRight, X, Building2, Hash, User, Loader2, CheckCircle, Wallet
 } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import { useAuthStore } from "@/lib/auth";
 import { getApiUrl } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+
+const NIGERIAN_BANKS = [
+  "Access Bank", "Citibank Nigeria", "Ecobank Nigeria", "Fidelity Bank", "First Bank of Nigeria",
+  "First City Monument Bank (FCMB)", "Globus Bank", "Guaranty Trust Bank (GTBank)", "Heritage Bank",
+  "Keystone Bank", "Kuda Bank", "Moniepoint MFB", "OPay Digital Services (Paycom)", "PalmPay",
+  "Parallex Bank", "Polaris Bank", "Premium Trust Bank", "Providus Bank",
+  "Stanbic IBTC Bank", "Standard Chartered Bank", "Sterling Bank", "SunTrust Bank", "Taj Bank",
+  "Union Bank of Nigeria", "United Bank for Africa (UBA)", "Unity Bank", "Wema Bank", "Zenith Bank",
+];
 
 const ROLE_COLORS: Record<string, string> = {
   student: "hsl(var(--accent))",
@@ -29,12 +40,17 @@ interface SecurityLog {
 }
 
 export default function AdminDashboard() {
-  const { data: stats, isLoading } = useGetAdminStats();
+  const { data: stats, isLoading, refetch } = useGetAdminStats();
   const { token } = useAuthStore();
 
   const [securityLogs, setSecurityLogs] = useState<SecurityLog[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logFilter, setLogFilter] = useState<string>("all");
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+
+  const platformCommission = Number((stats as any)?.platformCommission || 0);
+  const platformWithdrawn = Number((stats as any)?.platformWithdrawn || 0);
+  const platformAvailableBalance = Number((stats as any)?.platformAvailableBalance ?? Math.max(0, platformCommission - platformWithdrawn));
 
   const rawChartData = (stats as any)?.chartData;
   const chartData = rawChartData && Array.isArray(rawChartData) && rawChartData.length > 0
@@ -118,11 +134,43 @@ export default function AdminDashboard() {
       </div>
 
       {/* Stats cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
         <StatCard title="Total Students" value={stats?.totalStudents || 0} icon={Users} color="text-blue-400" bg="bg-blue-500/10" />
         <StatCard title="Active Tutors" value={stats?.totalTutors || 0} icon={GraduationCap} color="text-primary" bg="bg-primary/20" />
         <StatCard title="Total Sessions" value={stats?.totalSessions || 0} icon={BookOpen} color="text-accent" bg="bg-accent/20" />
         <StatCard title="Revenue" value={`₦${Number(stats?.totalRevenue || 0).toLocaleString()}`} icon={CreditCard} color="text-green-400" bg="bg-green-500/10" />
+      </div>
+
+      {/* 5% Platform Commission & Admin Withdrawal */}
+      <div className="glass-panel rounded-2xl p-6 mb-8 border border-primary/25 bg-gradient-to-r from-primary/10 via-background to-emerald-950/20">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="p-3.5 rounded-xl bg-primary/20 text-primary">
+              <Wallet className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary">Admin Platform Commission (5%)</p>
+              <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 mt-1">
+                <h3 className="text-3xl font-display font-bold text-white">
+                  ₦{platformAvailableBalance.toLocaleString()}
+                  <span className="text-xs font-normal text-muted-foreground ml-2">available</span>
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Total Earned: <span className="text-white font-semibold">₦{platformCommission.toLocaleString()}</span>
+                  {" · "}
+                  Withdrawn: <span className="text-white font-semibold">₦{platformWithdrawn.toLocaleString()}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => setShowWithdrawModal(true)}
+            className="px-5 py-3 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-90 transition-all shadow-lg shadow-primary/20 shrink-0"
+          >
+            <ArrowUpRight className="w-4 h-4" />
+            Withdraw Commission
+          </button>
+        </div>
       </div>
 
       {/* Security Health & Intrusion Detection Banner */}
@@ -424,7 +472,199 @@ export default function AdminDashboard() {
           </table>
         </div>
       </div>
+      {showWithdrawModal && (
+        <AdminWithdrawModal
+          availableBalance={platformAvailableBalance}
+          onClose={() => setShowWithdrawModal(false)}
+          onWithdrawn={() => {
+            setShowWithdrawModal(false);
+            refetch();
+          }}
+        />
+      )}
     </DashboardLayout>
+  );
+}
+
+function AdminWithdrawModal({
+  availableBalance,
+  onClose,
+  onWithdrawn,
+}: {
+  availableBalance: number;
+  onClose: () => void;
+  onWithdrawn: () => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [resolving, setResolving] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const { toast } = useToast();
+  const { token } = useAuthStore();
+
+  const handleResolveAccount = async () => {
+    if (!accountNumber || accountNumber.length !== 10 || !bankName) {
+      toast({ variant: "destructive", title: "Select bank & enter 10-digit account number" });
+      return;
+    }
+    setResolving(true);
+    try {
+      const res = await fetch(`${getApiUrl()}/wallet/resolve-account`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ accountNumber, bankName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not resolve account");
+      if (data.accountName) {
+        setAccountName(data.accountName);
+        toast({ title: "Account Verified", description: data.accountName });
+      }
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Resolution failed", description: e.message });
+    } finally {
+      setResolving(false);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    const parsed = Number(amount);
+    if (!parsed || parsed < 500) {
+      toast({ variant: "destructive", title: "Minimum withdrawal is ₦500" });
+      return;
+    }
+    if (parsed > availableBalance) {
+      toast({ variant: "destructive", title: "Insufficient balance", description: `Available commission: ₦${availableBalance.toLocaleString()}` });
+      return;
+    }
+    if (!bankName || !accountNumber.trim() || !accountName.trim()) {
+      toast({ variant: "destructive", title: "Fill in all bank details" });
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch(`${getApiUrl()}/wallet/withdraw`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ amount: parsed, bankName, accountNumber: accountNumber.trim(), accountName: accountName.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Withdrawal failed");
+      toast({ title: "Withdrawal Submitted", description: data.message });
+      onWithdrawn();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Withdrawal failed", description: e.message });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="glass-panel rounded-3xl w-full max-w-md border border-white/10 p-6 space-y-5 relative">
+        <button onClick={onClose} className="absolute top-4 right-4 text-muted-foreground hover:text-white">
+          <X className="w-5 h-5" />
+        </button>
+
+        <div>
+          <h3 className="text-xl font-bold text-white">Withdraw Admin Commission</h3>
+          <p className="text-sm text-muted-foreground mt-1">
+            Available 5% commission: <span className="text-green-400 font-bold">₦{availableBalance.toLocaleString()}</span>
+          </p>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Amount (₦)</label>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min={500}
+                max={availableBalance}
+                placeholder="Min ₦500"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-primary"
+              />
+              {availableBalance >= 500 && (
+                <button
+                  type="button"
+                  onClick={() => setAmount(String(availableBalance))}
+                  className="px-3 py-2 rounded-xl bg-white/10 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  Max
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5" /> Bank Name
+            </label>
+            <select
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              className="w-full bg-zinc-900 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-primary"
+            >
+              <option value="">Select bank...</option>
+              {NIGERIAN_BANKS.map((b) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 flex items-center gap-1.5">
+              <Hash className="w-3.5 h-3.5" /> Account Number
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                maxLength={10}
+                placeholder="10-digit NUBAN"
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ""))}
+                className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-primary"
+              />
+              <button
+                type="button"
+                onClick={handleResolveAccount}
+                disabled={resolving || accountNumber.length !== 10 || !bankName}
+                className="px-3 py-2 rounded-xl bg-primary/20 text-primary text-xs font-semibold hover:bg-primary/30 disabled:opacity-40 flex items-center gap-1.5"
+              >
+                {resolving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle className="w-3.5 h-3.5" />}
+                Verify
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 flex items-center gap-1.5">
+              <User className="w-3.5 h-3.5" /> Account Name
+            </label>
+            <input
+              type="text"
+              placeholder="Account holder name"
+              value={accountName}
+              onChange={(e) => setAccountName(e.target.value)}
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-primary"
+            />
+          </div>
+        </div>
+
+        <button
+          onClick={handleWithdraw}
+          disabled={loading}
+          className="w-full py-3.5 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold text-sm hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2"
+        >
+          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUpRight className="w-4 h-4" />}
+          {loading ? "Processing..." : "Confirm Withdrawal"}
+        </button>
+      </div>
+    </div>
   );
 }
 

@@ -37,6 +37,21 @@ router.get("/stats", requireAdmin, async (req, res) => {
       Number(sessionRevenueResult.rows[0]?.total_session_revenue ?? 0)
     );
 
+    const commissionResult = await db.execute(sql`
+      SELECT COALESCE(SUM(amount), 0) as total_commission
+      FROM transactions
+      WHERE status = 'completed' AND description LIKE 'Platform commission (5%)%'
+    `);
+    const platformCommission = Number(commissionResult.rows[0]?.total_commission ?? 0);
+
+    const adminWithdrawnResult = await db.execute(sql`
+      SELECT COALESCE(SUM(amount), 0) as total_withdrawn
+      FROM transactions
+      WHERE status = 'completed' AND type = 'withdrawal' AND description LIKE 'Admin commission withdrawal%'
+    `);
+    const platformWithdrawn = Number(adminWithdrawnResult.rows[0]?.total_withdrawn ?? 0);
+    const platformAvailableBalance = Math.max(0, Math.round((platformCommission - platformWithdrawn) * 100) / 100);
+
     // Continuous 6-month rolling timeline (e.g. Jun, Jul, Aug, Sep, Oct, Nov)
     const chartMonths: { key: string; month: string; revenue: number; sessions: number }[] = [];
     const now = new Date();
@@ -114,6 +129,9 @@ router.get("/stats", requireAdmin, async (req, res) => {
       totalTutors: Number(totalTutors),
       totalSessions: Number(totalSessions),
       totalRevenue,
+      platformCommission,
+      platformWithdrawn,
+      platformAvailableBalance,
       recentUsers,
       roleBreakdown,
       chartData,

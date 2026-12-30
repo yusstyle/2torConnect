@@ -1,9 +1,10 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { transactionsTable, sessionsTable, usersTable, studentsTable } from "@workspace/db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { requireAuth } from "../lib/auth-middleware";
+import { requireAuth, verifyActiveAdminInDb } from "../lib/auth-middleware";
+import { recordTutorEarningsAndAdminFee } from "../lib/commission";
 import {
   initializePaystackPayment,
   verifyPaystackPayment,
@@ -54,6 +55,22 @@ async function notifyTutorOfPaidBooking(session: typeof sessionsTable.$inferSele
 }
 
 export async function computeBalance(userId: number, role: string) {
+  if (role === "admin") {
+    const commissionRes = await db.execute(sql`
+      SELECT COALESCE(SUM(amount), 0) as total_commission
+      FROM transactions
+      WHERE status = 'completed' AND description LIKE 'Platform commission (5%)%'
+    `);
+    const withdrawnRes = await db.execute(sql`
+      SELECT COALESCE(SUM(amount), 0) as total_withdrawn
+      FROM transactions
+      WHERE status = 'completed' AND type = 'withdrawal' AND description LIKE 'Admin commission withdrawal%'
+    `);
+    const earned = Number(commissionRes.rows[0]?.total_commission ?? 0);
+    const withdrawn = Number(withdrawnRes.rows[0]?.total_withdrawn ?? 0);
+    return { earned, withdrawn, balance: Math.max(0, Math.round((earned - withdrawn) * 100) / 100) };
+  }
+
   const txns = await db
     .select()
     .from(transactionsTable)
@@ -264,14 +281,12 @@ router.post("/verify", authMiddleware, async (req: any, res: any): Promise<any> 
 
         // For upfront bookings, do NOT credit tutor yet (wait for tutor to accept)
         if (!isUpfrontBooking) {
-          await db.insert(transactionsTable).values({
-            userId: session.tutorId,
+          await recordTutorEarningsAndAdminFee({
+            tutorId: session.tutorId,
             sessionId,
-            type: "payment",
-            amount: payment.amount.toFixed(2),
-            description: `Earnings for session #${sessionId} — ${session.subject}`,
-            reference: `earn-${ref}`,
-            status: "completed",
+            subject: session.subject,
+            grossAmount: payment.amount,
+            reference: ref,
           });
         }
 
@@ -467,9 +482,18 @@ router.post(["/paystack-webhook", "/webhook"], async (req: any, res) => {
 // ---------------------------------------------------------------------------
 router.post("/withdraw", authMiddleware, async (req: any, res) => {
   try {
-    if (req.authUser.role !== "tutor") {
-      res.status(403).json({ error: "Only tutors can withdraw earnings" });
+    const role = req.authUser.role;
+    if (role !== "tutor" && role !== "admin") {
+      res.status(403).json({ error: "Only tutors and admins can withdraw earnings" });
       return;
+    }
+
+    if (role === "admin") {
+      const activeAdmin = await verifyActiveAdminInDb(req.authUser.id);
+      if (!activeAdmin) {
+        res.status(403).json({ error: "Forbidden: Admin account is inactive or revoked" });
+        return;
+      }
     }
 
     const { amount, bankName, accountNumber, accountName } = req.body;
@@ -490,20 +514,21 @@ router.post("/withdraw", authMiddleware, async (req: any, res) => {
       return;
     }
 
-    const { balance } = await computeBalance(req.authUser.id, "tutor");
+    const { balance } = await computeBalance(req.authUser.id, role);
     if (parsed > balance) {
       res.status(400).json({ error: `Insufficient balance. Available: ₦${balance.toLocaleString()}` });
       return;
     }
 
-    const reference = `2tor-withdraw-${req.authUser.id}-${randomUUID().slice(0, 8)}-${Date.now()}`;
+    const isAdmin = role === "admin";
+    const reference = `${isAdmin ? "2tor-admin-withdraw" : "2tor-withdraw"}-${req.authUser.id}-${randomUUID().slice(0, 8)}-${Date.now()}`;
 
     // Record pending withdrawal
     await db.insert(transactionsTable).values({
       userId: req.authUser.id,
       type: "withdrawal",
       amount: parsed.toFixed(2),
-      description: `Withdrawal to ${bankName} — ${accountName} (${accountNumber})`,
+      description: `${isAdmin ? "Admin commission withdrawal" : "Withdrawal"} to ${bankName} — ${accountName} (${accountNumber})`,
       reference,
       status: "pending",
     });
@@ -519,7 +544,9 @@ router.post("/withdraw", authMiddleware, async (req: any, res) => {
       const transferResult = await initiatePaystackTransfer({
         amount: parsed,
         recipientCode,
-        reason: `2torConnect Payout for Tutor ${accountName}`,
+        reason: isAdmin
+          ? `2torConnect Admin Commission Payout (${accountName})`
+          : `2torConnect Payout for Tutor ${accountName}`,
         reference,
       });
 
@@ -531,7 +558,7 @@ router.post("/withdraw", authMiddleware, async (req: any, res) => {
           .where(eq(transactionsTable.reference, reference));
       }
 
-      const balanceInfo = await computeBalance(req.authUser.id, "tutor");
+      const balanceInfo = await computeBalance(req.authUser.id, role);
       res.json({
         success: true,
         message: `₦${parsed.toLocaleString()} transfer initiated to your ${bankName} account (${accountNumber}).`,
@@ -540,7 +567,7 @@ router.post("/withdraw", authMiddleware, async (req: any, res) => {
     } catch (disbErr: any) {
       req.log?.warn({ err: disbErr }, "Paystack transfer requires manual review or fallback");
       // Even if automated payout is pending approval on Paystack dashboard, keep record pending for admin settlement
-      const balanceInfo = await computeBalance(req.authUser.id, "tutor");
+      const balanceInfo = await computeBalance(req.authUser.id, role);
       res.json({
         success: true,
         message: `Payout request of ₦${parsed.toLocaleString()} received and submitted for processing.`,

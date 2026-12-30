@@ -4,6 +4,7 @@ import { sessionsTable, transactionsTable, usersTable, studentsTable, tutorsTabl
 import { eq, and, count, or, ne, sql } from "drizzle-orm";
 import { CreateSessionBody, UpdateSessionBody } from "@workspace/api-zod";
 import { requireAuth } from "../lib/auth-middleware";
+import { recordTutorEarningsAndAdminFee } from "../lib/commission";
 import {
   sendSessionBookingNotificationToTutor,
   sendSessionConfirmedEmailToStudent,
@@ -262,14 +263,12 @@ router.patch("/:id", requireAuth, async (req: any, res) => {
         eq(transactionsTable.status, "completed")
       )).limit(1);
       if (studentPayment && !tutorEarning) {
-        await db.insert(transactionsTable).values({
-          userId: session.tutorId,
+        await recordTutorEarningsAndAdminFee({
+          tutorId: session.tutorId,
           sessionId: session.id,
-          type: "payment",
-          amount: String(session.amount ?? studentPayment.amount),
-          description: `Earnings for session #${session.id} — ${session.subject}`,
-          reference: studentPayment.reference ? `earn-${studentPayment.reference}` : undefined,
-          status: "completed",
+          subject: session.subject,
+          grossAmount: Number(session.amount ?? studentPayment.amount),
+          reference: studentPayment.reference ?? undefined,
         });
       }
     }
@@ -392,13 +391,11 @@ router.post("/:id/pay", requireAuth, async (req: any, res) => {
       status: "completed",
     });
 
-    await db.insert(transactionsTable).values({
-      userId: session.tutorId,
+    await recordTutorEarningsAndAdminFee({
+      tutorId: session.tutorId,
       sessionId: id,
-      type: "payment",
-      amount: String(amount),
-      description: `Earnings for session #${id} — ${session.subject}`,
-      status: "completed",
+      subject: session.subject,
+      grossAmount: Number(amount),
     });
 
     try {

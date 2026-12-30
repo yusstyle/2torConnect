@@ -1,8 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
+import { db, usersTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { verifyToken, type TokenPayload } from "./jwt";
 import { logSecurityEvent, extractClientMeta } from "./security";
 
 export const SUPER_ADMIN_EMAIL = "admin2-yusstyle@gmail.com";
+const SUPER_ADMIN_EMAILS = new Set([SUPER_ADMIN_EMAIL, "yusstyle13@gmail.com"]);
 
 declare global {
   namespace Express {
@@ -47,6 +50,24 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   next();
 }
 
+export async function verifyActiveAdminInDb(userId: number) {
+  const [dbUser] = await db
+    .select({
+      id: usersTable.id,
+      email: usersTable.email,
+      role: usersTable.role,
+      status: usersTable.status,
+    })
+    .from(usersTable)
+    .where(eq(usersTable.id, userId))
+    .limit(1);
+
+  if (!dbUser || dbUser.role !== "admin" || dbUser.status !== "active") {
+    return null;
+  }
+  return dbUser;
+}
+
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   requireAuth(req, res, () => {
     if (req.user?.role !== "admin") {
@@ -62,13 +83,33 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
       res.status(403).json({ error: "Forbidden: Admin access required" });
       return;
     }
-    next();
+
+    verifyActiveAdminInDb(req.user.id)
+      .then((activeAdmin) => {
+        if (!activeAdmin) {
+          const { ipAddress, userAgent } = extractClientMeta(req);
+          logSecurityEvent({
+            eventType: "unauthorized_probe",
+            severity: "critical",
+            ipAddress,
+            userAgent,
+            email: req.user?.email,
+            details: `Inactive, suspended, or deleted admin token rejected (ID: ${req.user?.id}): ${req.method} ${req.originalUrl || req.path}`,
+          });
+          res.status(403).json({ error: "Forbidden: Admin account is inactive or revoked" });
+          return;
+        }
+        next();
+      })
+      .catch((err) => {
+        next(err);
+      });
   });
 }
 
 export function requireSuperAdmin(req: Request, res: Response, next: NextFunction): void {
   requireAuth(req, res, () => {
-    if (req.user?.role !== "admin" || (req.user?.email !== SUPER_ADMIN_EMAIL && req.user?.email !== "yusstyle13@gmail.com")) {
+    if (req.user?.role !== "admin" || !SUPER_ADMIN_EMAILS.has(req.user?.email ?? "")) {
       const { ipAddress, userAgent } = extractClientMeta(req);
       logSecurityEvent({
         eventType: "unauthorized_probe",
@@ -81,7 +122,27 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
       res.status(403).json({ error: "Forbidden: Super Admin access required" });
       return;
     }
-    next();
+
+    verifyActiveAdminInDb(req.user.id)
+      .then((activeAdmin) => {
+        if (!activeAdmin || !SUPER_ADMIN_EMAILS.has(activeAdmin.email)) {
+          const { ipAddress, userAgent } = extractClientMeta(req);
+          logSecurityEvent({
+            eventType: "unauthorized_probe",
+            severity: "critical",
+            ipAddress,
+            userAgent,
+            email: req.user?.email,
+            details: `Inactive or invalid superadmin token rejected (ID: ${req.user?.id}): ${req.method} ${req.originalUrl || req.path}`,
+          });
+          res.status(403).json({ error: "Forbidden: Super Admin access required" });
+          return;
+        }
+        next();
+      })
+      .catch((err) => {
+        next(err);
+      });
   });
 }
 

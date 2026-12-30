@@ -1,6 +1,10 @@
 import crypto from "crypto";
 
-const JWT_SECRET = process.env.JWT_SECRET || process.env.SESSION_SECRET || "2torconnect-super-secure-production-jwt-key-2026-xyz";
+const configuredSecret = process.env.JWT_SECRET || process.env.SESSION_SECRET;
+if (!configuredSecret && process.env.NODE_ENV === "production") {
+  console.warn("[security] JWT_SECRET / SESSION_SECRET is not set in production; using fallback key. Set JWT_SECRET in your environment variables.");
+}
+const JWT_SECRET = configuredSecret || "2torconnect-super-secure-production-jwt-key-2026-xyz";
 
 export interface TokenPayload {
   id: number;
