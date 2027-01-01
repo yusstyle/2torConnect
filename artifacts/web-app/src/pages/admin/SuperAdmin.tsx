@@ -82,10 +82,17 @@ export default function SuperAdminPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed");
-      toast({
-        title: "Admin access assigned",
-        description: `${data.admin.name} must sign out and back in to access the Admin Dashboard.`,
-      });
+      if (data.created) {
+        toast({
+          title: "Admin account created",
+          description: `A password setup code was sent to ${data.admin.email}. On the Forgot Password page, choose “I already have a code” to set their password.`,
+        });
+      } else {
+        toast({
+          title: "Admin access assigned",
+          description: `${data.admin.name} must sign out and back in to access the Admin Dashboard.`,
+        });
+      }
       setAssignmentEmail("");
       setShowAssignForm(false);
       loadAdmins();
@@ -241,7 +248,7 @@ export default function SuperAdminPage() {
               className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-sm transition-all"
             >
               <UserCheck className="w-4 h-4" />
-              {showAssignForm ? "Cancel" : "Assign Admin by Email"}
+              {showAssignForm ? "Cancel" : "Assign or Create by Email"}
             </button>
             <button
               onClick={() => setShowForm(v => !v)}
@@ -256,10 +263,10 @@ export default function SuperAdminPage() {
         {showAssignForm && (
           <form onSubmit={assignAdmin} className="glass-panel rounded-2xl p-6 space-y-4 border border-accent/30">
             <h3 className="text-white font-bold flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-accent" /> Assign Admin by Email
+              <UserCheck className="w-5 h-5 text-accent" /> Assign or Create Admin by Email
             </h3>
             <p className="text-muted-foreground text-sm">
-              Enter the email address of an active student, tutor, or investor account. Their existing account gets full regular-dashboard access; removing admin access later restores their previous role.
+              Enter an active student, tutor, or investor email to grant admin access while keeping their account. For a new email, an admin account is created and a one-time password setup code is sent to that address.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
               <input
@@ -277,7 +284,7 @@ export default function SuperAdminPage() {
                 className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold text-sm disabled:opacity-50"
               >
                 {assigning ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
-                Assign Admin
+                Add Admin
               </button>
             </div>
           </form>

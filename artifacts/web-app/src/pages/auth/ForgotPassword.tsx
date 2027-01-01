@@ -83,6 +83,14 @@ export default function ForgotPasswordPage() {
               <button disabled={loading} className="w-full py-4 rounded-xl font-bold text-white bg-gradient-to-r from-primary to-accent disabled:opacity-50 flex justify-center items-center gap-2">
                 {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Mail className="w-5 h-5" />} Send Reset Code
               </button>
+              <button
+                type="button"
+                disabled={!email.trim() || loading}
+                onClick={() => setCodeSent(true)}
+                className="w-full text-sm text-muted-foreground hover:text-white disabled:opacity-50"
+              >
+                I already have a code
+              </button>
             </form>
           ) : (
             <form onSubmit={resetPassword} className="space-y-4">

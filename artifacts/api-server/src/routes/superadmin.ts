@@ -1,8 +1,11 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { usersTable, notificationsTable } from "@workspace/db";
+import { otpCodesTable } from "@workspace/db";
 import { eq, and, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
+import { randomBytes, randomInt } from "crypto";
+import { sendOtpEmail } from "../lib/email";
 import { requireSuperAdmin, SUPER_ADMIN_EMAIL } from "../lib/auth-middleware";
 
 const router: IRouter = Router();
@@ -29,6 +32,8 @@ router.post("/admins", requireSuperAdmin, async (req, res) => {
     );
     if (isAssignment) {
       let existing: typeof usersTable.$inferSelect | undefined;
+      let email = "";
+      let createByEmail = false;
       if (req.body.userId !== undefined) {
         const userId = Number(req.body.userId);
         if (!Number.isInteger(userId) || userId < 1) {
@@ -37,12 +42,65 @@ router.post("/admins", requireSuperAdmin, async (req, res) => {
         }
         [existing] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
       } else {
-        const email = req.body.email.trim().toLowerCase();
-        if (!email || !email.includes("@")) {
+        createByEmail = true;
+        email = req.body.email.trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           res.status(400).json({ error: "A valid email is required" });
           return;
         }
+        if ([SUPER_ADMIN_EMAIL, "yusstyle13@gmail.com"].includes(email)) {
+          res.status(400).json({ error: "Cannot assign a protected super admin account" });
+          return;
+        }
         [existing] = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
+      }
+
+      if (!existing && createByEmail) {
+        const localPart = email.split("@")[0] ?? "";
+        const name = localPart
+          .split(/[._+-]+/)
+          .filter(Boolean)
+          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+          .join(" ") || "New Admin";
+        const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 10);
+        const setupCode = randomInt(100000, 1000000).toString();
+        const [createdUser] = await db.transaction(async (tx) => {
+          const [user] = await tx.insert(usersTable).values({
+            name,
+            email,
+            passwordHash,
+            role: "admin",
+            status: "active",
+          }).returning();
+          await tx.delete(otpCodesTable).where(and(
+            eq(otpCodesTable.email, email),
+            eq(otpCodesTable.purpose, "password_reset"),
+          ));
+          await tx.insert(otpCodesTable).values({
+            email,
+            code: setupCode,
+            purpose: "password_reset",
+            expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          });
+          return [user];
+        });
+        const emailSent = await sendOtpEmail(email, setupCode, "password_reset");
+        if (!emailSent) {
+          await db.transaction(async (tx) => {
+            await tx.delete(otpCodesTable).where(and(
+              eq(otpCodesTable.email, email),
+              eq(otpCodesTable.code, setupCode),
+            ));
+            await tx.delete(usersTable).where(eq(usersTable.id, createdUser.id));
+          });
+          res.status(502).json({ error: "Could not send the password setup email, so the admin account was not created" });
+          return;
+        }
+        res.status(201).json({
+          admin: { id: createdUser.id, name: createdUser.name, email: createdUser.email, status: createdUser.status, createdAt: createdUser.createdAt },
+          created: true,
+        });
+        return;
       }
 
       if (!existing || !["student", "tutor", "investor"].includes(existing.role) || existing.status !== "active") {
