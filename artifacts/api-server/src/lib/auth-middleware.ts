@@ -3,6 +3,7 @@ import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { verifyToken, type TokenPayload } from "./jwt";
 import { logSecurityEvent, extractClientMeta } from "./security";
+import type { AdminPermission } from "./admin-permissions";
 
 export const SUPER_ADMIN_EMAIL = "admin2-yusstyle@gmail.com";
 const SUPER_ADMIN_EMAILS = new Set([SUPER_ADMIN_EMAIL, "yusstyle13@gmail.com"]);
@@ -57,6 +58,7 @@ export async function verifyActiveAdminInDb(userId: number) {
       email: usersTable.email,
       role: usersTable.role,
       status: usersTable.status,
+      adminPermissions: usersTable.adminPermissions,
     })
     .from(usersTable)
     .where(eq(usersTable.id, userId))
@@ -66,6 +68,54 @@ export async function verifyActiveAdminInDb(userId: number) {
     return null;
   }
   return dbUser;
+}
+
+function adminHasPermission(
+  admin: NonNullable<Awaited<ReturnType<typeof verifyActiveAdminInDb>>>,
+  permission: AdminPermission,
+): boolean {
+  if (SUPER_ADMIN_EMAILS.has(admin.email.toLowerCase())) return true;
+  if (admin.adminPermissions === null) return true;
+  return Array.isArray(admin.adminPermissions) &&
+    (admin.adminPermissions.includes("all") || admin.adminPermissions.includes(permission));
+}
+
+export async function hasAdminPermission(userId: number, permission: AdminPermission): Promise<boolean> {
+  const activeAdmin = await verifyActiveAdminInDb(userId);
+  return activeAdmin ? adminHasPermission(activeAdmin, permission) : false;
+}
+
+export function requireAdminPermission(permission: AdminPermission): (req: Request, res: Response, next: NextFunction) => void {
+  return requireAdminPermissions([permission]);
+}
+
+export function requireAdminAnyPermission(permissions: readonly AdminPermission[]): (req: Request, res: Response, next: NextFunction) => void {
+  return requireAdminPermissions(permissions);
+}
+
+function requireAdminPermissions(permissions: readonly AdminPermission[]): (req: Request, res: Response, next: NextFunction) => void {
+  return (req: Request, res: Response, next: NextFunction) => {
+    requireAuth(req, res, () => {
+      if (req.user?.role !== "admin") {
+        res.status(403).json({ error: "Forbidden: Admin access required" });
+        return;
+      }
+
+      verifyActiveAdminInDb(req.user.id)
+        .then((activeAdmin) => {
+          if (!activeAdmin) {
+            res.status(403).json({ error: "Forbidden: Admin account is inactive or revoked" });
+            return;
+          }
+          if (!permissions.some((permission) => adminHasPermission(activeAdmin, permission))) {
+            res.status(403).json({ error: "Forbidden: This admin account does not have access to this section" });
+            return;
+          }
+          next();
+        })
+        .catch(next);
+    });
+  };
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {

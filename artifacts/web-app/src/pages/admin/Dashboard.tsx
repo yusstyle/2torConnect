@@ -9,6 +9,7 @@ import {
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import { useAuthStore } from "@/lib/auth";
 import { getApiUrl } from "@/lib/api";
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 
@@ -41,7 +42,10 @@ interface SecurityLog {
 
 export default function AdminDashboard() {
   const { data: stats, isLoading, refetch } = useGetAdminStats();
-  const { token } = useAuthStore();
+  const { user, token } = useAuthStore();
+  const canViewSecurity = hasAdminPermission(user, "dashboard_security");
+  const canManageUsers = hasAdminPermission(user, "user_management");
+  const canManageFinance = hasAdminPermission(user, "transactions");
 
   const [securityLogs, setSecurityLogs] = useState<SecurityLog[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
@@ -79,7 +83,7 @@ export default function AdminDashboard() {
   const roleBreakdown = (stats as any)?.roleBreakdown ?? [];
 
   const fetchSecurityLogs = useCallback(async () => {
-    if (!token) return;
+    if (!token || !canViewSecurity) return;
     setLogsLoading(true);
     try {
       const res = await fetch(`${getApiUrl()}/admin/security-logs`, {
@@ -97,10 +101,10 @@ export default function AdminDashboard() {
     } finally {
       setLogsLoading(false);
     }
-  }, [token]);
+  }, [token, canViewSecurity]);
 
   useEffect(() => {
-    fetchSecurityLogs();
+    if (canViewSecurity) fetchSecurityLogs();
   }, [fetchSecurityLogs]);
 
   const filteredLogs = securityLogs.filter((log) => {
@@ -138,10 +142,11 @@ export default function AdminDashboard() {
         <StatCard title="Total Students" value={stats?.totalStudents || 0} icon={Users} color="text-blue-400" bg="bg-blue-500/10" />
         <StatCard title="Active Tutors" value={stats?.totalTutors || 0} icon={GraduationCap} color="text-primary" bg="bg-primary/20" />
         <StatCard title="Total Sessions" value={stats?.totalSessions || 0} icon={BookOpen} color="text-accent" bg="bg-accent/20" />
-        <StatCard title="Revenue" value={`₦${Number(stats?.totalRevenue || 0).toLocaleString()}`} icon={CreditCard} color="text-green-400" bg="bg-green-500/10" />
+        {canManageFinance && <StatCard title="Revenue" value={`₦${Number(stats?.totalRevenue || 0).toLocaleString()}`} icon={CreditCard} color="text-green-400" bg="bg-green-500/10" />}
       </div>
 
       {/* 5% Platform Commission & Admin Withdrawal */}
+      {canManageFinance && (
       <div className="glass-panel rounded-2xl p-6 mb-8 border border-primary/25 bg-gradient-to-r from-primary/10 via-background to-emerald-950/20">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -172,8 +177,10 @@ export default function AdminDashboard() {
           </button>
         </div>
       </div>
+      )}
 
       {/* Security Health & Intrusion Detection Banner */}
+      {canViewSecurity && (
       <div className="glass-panel rounded-2xl p-6 mb-8 border border-emerald-500/20 bg-gradient-to-r from-emerald-950/20 via-background to-cyan-950/20">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-white/10">
           <div className="flex items-center gap-3">
@@ -327,12 +334,15 @@ export default function AdminDashboard() {
           </div>
         </div>
       </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
         {/* Revenue chart */}
         <div className="lg:col-span-2 glass-panel rounded-2xl p-6">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-lg font-bold text-white">Revenue & Sessions (Last 6 Months)</h2>
+            <h2 className="text-lg font-bold text-white">
+              {canManageFinance ? "Revenue & Sessions (Last 6 Months)" : "Sessions (Last 6 Months)"}
+            </h2>
             <TrendingUp className="w-5 h-5 text-accent" />
           </div>
           <div className="h-[280px] w-full">
@@ -365,7 +375,7 @@ export default function AdminDashboard() {
                       name
                     ]}
                   />
-                  <Area type="monotone" dataKey="revenue" name="Revenue (₦)" stroke="hsl(var(--primary))" strokeWidth={2.5} fillOpacity={1} fill="url(#colorRev)" />
+                  {canManageFinance && <Area type="monotone" dataKey="revenue" name="Revenue (₦)" stroke="hsl(var(--primary))" strokeWidth={2.5} fillOpacity={1} fill="url(#colorRev)" />}
                   <Area type="monotone" dataKey="sessions" name="Sessions" stroke="hsl(var(--accent))" strokeWidth={2.5} fillOpacity={1} fill="url(#colorSess)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -411,6 +421,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Recent users */}
+      {canManageUsers && (
       <div className="glass-panel rounded-2xl p-6">
         <h2 className="text-lg font-bold text-white mb-5">Recent Signups</h2>
         <div className="overflow-x-auto">
@@ -472,6 +483,7 @@ export default function AdminDashboard() {
           </table>
         </div>
       </div>
+      )}
       {showWithdrawModal && (
         <AdminWithdrawModal
           availableBalance={platformAvailableBalance}

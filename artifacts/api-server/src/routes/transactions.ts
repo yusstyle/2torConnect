@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { transactionsTable, usersTable } from "@workspace/db";
 import { eq, and, count } from "drizzle-orm";
-import { requireAuth } from "../lib/auth-middleware";
+import { hasAdminPermission, requireAuth } from "../lib/auth-middleware";
 
 const router: IRouter = Router();
 
@@ -18,7 +18,16 @@ router.get("/", requireAuth, async (req: any, res) => {
     if (req.user?.role !== "admin") {
       conditions.push(eq(transactionsTable.userId, req.user.id));
     } else {
-      if (userId) conditions.push(eq(transactionsTable.userId, Number(userId)));
+      const canViewAllTransactions = await hasAdminPermission(req.user.id, "transactions");
+      if (!canViewAllTransactions) {
+        if (userId && Number(userId) !== req.user.id) {
+          res.status(403).json({ error: "Forbidden: Transactions access required" });
+          return;
+        }
+        conditions.push(eq(transactionsTable.userId, req.user.id));
+      } else if (userId) {
+        conditions.push(eq(transactionsTable.userId, Number(userId)));
+      }
     }
     if (type) conditions.push(eq(transactionsTable.type, type as any));
     if (status) conditions.push(eq(transactionsTable.status, status as any));

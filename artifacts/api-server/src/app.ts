@@ -29,6 +29,7 @@ export async function ensureDbSchema() {
           joined_at TIMESTAMP NOT NULL DEFAULT NOW()
         )`);
         await db.execute(sql`ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'login'`);
+        await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_permissions JSONB`);
         await db.execute(sql`CREATE TABLE IF NOT EXISTS push_subscriptions (
           id SERIAL PRIMARY KEY,
           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

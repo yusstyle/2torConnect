@@ -23,7 +23,7 @@ const router: IRouter = Router();
 const SUPER_ADMIN_EMAIL = "admin2-yusstyle@gmail.com";
 
 function serializeUser(u: any) {
-  return { id: u.id, name: u.name, email: u.email, role: u.role, phone: u.phone, status: u.status, avatarUrl: u.avatarUrl ?? null, username: u.username ?? null, createdAt: u.createdAt, lastLogin: u.lastLogin };
+  return { id: u.id, name: u.name, email: u.email, role: u.role, phone: u.phone, status: u.status, avatarUrl: u.avatarUrl ?? null, username: u.username ?? null, adminPermissions: u.adminPermissions ?? null, createdAt: u.createdAt, lastLogin: u.lastLogin };
 }
 
 // Vercel's serverless filesystem is read-only outside /tmp, and /tmp is wiped

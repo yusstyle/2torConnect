@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { transactionsTable, sessionsTable, usersTable, studentsTable } from "@workspace/db";
 import { eq, and, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { requireAuth, verifyActiveAdminInDb } from "../lib/auth-middleware";
+import { hasAdminPermission, requireAuth } from "../lib/auth-middleware";
 import { recordTutorEarningsAndAdminFee } from "../lib/commission";
 import {
   initializePaystackPayment,
@@ -106,6 +106,11 @@ export async function computeBalance(userId: number, role: string) {
 // ---------------------------------------------------------------------------
 router.get("/balance", authMiddleware, async (req: any, res) => {
   try {
+    if (req.authUser.role === "admin" &&
+      !await hasAdminPermission(req.authUser.id, "transactions")) {
+      res.status(403).json({ error: "Forbidden: Transactions access required" });
+      return;
+    }
     const result = await computeBalance(req.authUser.id, req.authUser.role);
     res.json(result);
   } catch (err) {
@@ -138,6 +143,9 @@ router.get("/banks", async (_req, res) => {
 // ---------------------------------------------------------------------------
 router.post("/resolve-account", authMiddleware, async (req: any, res) => {
   try {
+    if (req.authUser.role === "admin" && !await hasAdminPermission(req.authUser.id, "transactions")) {
+      return res.status(403).json({ error: "Forbidden: Transactions access required" });
+    }
     const { accountNumber, bankCode } = req.body;
     if (!accountNumber || !bankCode) {
       return res.status(400).json({ error: "accountNumber and bankCode are required" });
@@ -250,6 +258,10 @@ router.post("/verify", authMiddleware, async (req: any, res: any): Promise<any> 
       const [session] = await db.select().from(sessionsTable).where(eq(sessionsTable.id, sessionId)).limit(1);
 
       if (!session) return res.status(404).json({ error: "The session for this payment was not found" });
+      if (req.authUser.role === "admin" &&
+        !await hasAdminPermission(req.authUser.id, "transactions")) {
+        return res.status(403).json({ error: "Forbidden: Transactions access required" });
+      }
       if (req.authUser.role !== "admin" && req.authUser.id !== session.studentId) {
         return res.status(403).json({ error: "Only the student who booked this session can verify payment" });
       }
@@ -489,9 +501,8 @@ router.post("/withdraw", authMiddleware, async (req: any, res) => {
     }
 
     if (role === "admin") {
-      const activeAdmin = await verifyActiveAdminInDb(req.authUser.id);
-      if (!activeAdmin) {
-        res.status(403).json({ error: "Forbidden: Admin account is inactive or revoked" });
+      if (!await hasAdminPermission(req.authUser.id, "transactions")) {
+        res.status(403).json({ error: "Forbidden: Transactions access required" });
         return;
       }
     }

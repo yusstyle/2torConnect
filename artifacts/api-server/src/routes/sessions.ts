@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { sessionsTable, transactionsTable, usersTable, studentsTable, tutorsTable, availabilityTable } from "@workspace/db";
 import { eq, and, count, or, ne, sql } from "drizzle-orm";
 import { CreateSessionBody, UpdateSessionBody } from "@workspace/api-zod";
-import { requireAuth } from "../lib/auth-middleware";
+import { hasAdminPermission, requireAuth } from "../lib/auth-middleware";
 import { recordTutorEarningsAndAdminFee } from "../lib/commission";
 import {
   sendSessionBookingNotificationToTutor,
@@ -31,9 +31,11 @@ router.get("/", requireAuth, async (req: any, res) => {
     const limit = Number(req.query.limit) || 20;
     const offset = (page - 1) * limit;
     const { tutorId, studentId, status } = req.query;
+    const canManageSessions = req.user?.role === "admin" &&
+      await hasAdminPermission(req.user.id, "user_management");
 
     const conditions = [];
-    if (req.user?.role !== "admin") {
+    if (!canManageSessions) {
       conditions.push(or(
         eq(sessionsTable.tutorId, req.user.id),
         eq(sessionsTable.studentId, req.user.id)
@@ -178,7 +180,9 @@ router.get("/:id", requireAuth, async (req: any, res) => {
       res.status(404).json({ error: "Session not found" });
       return;
     }
-    if (req.user?.role !== "admin" && req.user?.id !== session.tutorId && req.user?.id !== session.studentId) {
+    const canManageSessions = req.user?.role === "admin" &&
+      await hasAdminPermission(req.user.id, "user_management");
+    if (!canManageSessions && req.user?.id !== session.tutorId && req.user?.id !== session.studentId) {
       res.status(403).json({ error: "Forbidden: You are not a participant in this session" });
       return;
     }
@@ -199,14 +203,16 @@ router.patch("/:id", requireAuth, async (req: any, res) => {
       res.status(404).json({ error: "Session not found" });
       return;
     }
-    if (req.user?.role !== "admin" && req.user?.id !== session.tutorId && req.user?.id !== session.studentId) {
+    const canManageSessions = req.user?.role === "admin" &&
+      await hasAdminPermission(req.user.id, "user_management");
+    if (!canManageSessions && req.user?.id !== session.tutorId && req.user?.id !== session.studentId) {
       res.status(403).json({ error: "Forbidden: You are not a participant in this session" });
       return;
     }
 
     const body = UpdateSessionBody.parse(req.body);
     if (body.status === "confirmed") {
-      if (req.user?.role !== "admin" && req.user?.id !== session.tutorId) {
+      if (!canManageSessions && req.user?.id !== session.tutorId) {
         res.status(403).json({ error: "Only the tutor can confirm this session" });
         return;
       }
@@ -216,7 +222,7 @@ router.patch("/:id", requireAuth, async (req: any, res) => {
       }
     }
     if (body.status === "completed") {
-      if (req.user?.role !== "admin" && req.user?.id !== session.tutorId) {
+      if (!canManageSessions && req.user?.id !== session.tutorId) {
         res.status(403).json({ error: "Only the tutor can complete this class" });
         return;
       }
@@ -235,7 +241,7 @@ router.patch("/:id", requireAuth, async (req: any, res) => {
     if (body.notes !== undefined) updateData.notes = body.notes;
     if (req.body.liveUrl !== undefined) updateData.liveUrl = req.body.liveUrl;
     if (req.body.amount !== undefined) {
-      if (req.user?.role !== "admin" && req.user?.id !== session.tutorId) {
+      if (!canManageSessions && req.user?.id !== session.tutorId) {
         res.status(403).json({ error: "Only the tutor can change a session price" });
         return;
       }
@@ -359,6 +365,11 @@ router.post("/:id/pay", requireAuth, async (req: any, res) => {
       res.status(404).json({ error: "Session not found" });
       return;
     }
+    if (req.user?.role === "admin" &&
+      !await hasAdminPermission(req.user.id, "transactions")) {
+      res.status(403).json({ error: "Forbidden: Transactions access required" });
+      return;
+    }
     if (req.user?.role !== "admin" && req.user?.id !== session.studentId) {
       res.status(403).json({ error: "Forbidden: Only the student can pay for this session" });
       return;
@@ -451,6 +462,10 @@ router.post("/:id/paystack-initiate", requireAuth, async (req: any, res) => {
     const id = Number(req.params.id);
     const [session] = await db.select().from(sessionsTable).where(eq(sessionsTable.id, id)).limit(1);
     if (!session) return res.status(404).json({ error: "Session not found" });
+    if (req.user?.role === "admin" &&
+      !await hasAdminPermission(req.user.id, "transactions")) {
+      return res.status(403).json({ error: "Forbidden: Transactions access required" });
+    }
     if (req.user?.role !== "admin" && (req.user?.role !== "student" || req.user?.id !== session.studentId)) {
       return res.status(403).json({ error: "Only the student who booked this session can pay" });
     }

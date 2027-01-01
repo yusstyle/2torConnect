@@ -39,7 +39,7 @@ import LiveSessionsPage from "@/pages/live/LiveSessions";
 import SocialisePage from "@/pages/social/Socialise";
 
 import AdminDashboard from "@/pages/admin/Dashboard";
-import AdminUsersPage from "@/pages/admin/Users";
+import AdminUsersPage, { AdminCommunicationsPage } from "@/pages/admin/Users";
 import AdminTransactionsPage from "@/pages/admin/Transactions";
 import SuperAdminPage from "@/pages/admin/SuperAdmin";
 
@@ -127,7 +127,8 @@ function Router() {
       <Route path="/study-lounge" component={StudyLoungePage} />
 
       <Route path="/admin/dashboard" component={AdminDashboard} />
-      <Route path="/admin/users" component={AdminUsersPage} />
+      <Route path="/admin/users" component={() => <AdminUsersPage />} />
+      <Route path="/admin/communications" component={() => <AdminCommunicationsPage />} />
       <Route path="/admin/transactions" component={AdminTransactionsPage} />
 
       <Route component={NotFound} />

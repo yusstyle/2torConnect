@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { usersTable, tutorsTable, availabilityTable } from "@workspace/db";
 import { eq, ilike, or, count, and } from "drizzle-orm";
 import { UpdateTutorBody, SetTutorAvailabilityBody } from "@workspace/api-zod";
-import { requireAuth } from "../lib/auth-middleware";
+import { hasAdminPermission, requireAuth } from "../lib/auth-middleware";
 
 const router: IRouter = Router();
 
@@ -65,7 +65,8 @@ router.get("/", async (req: any, res) => {
       .innerJoin(usersTable, eq(tutorsTable.userId, usersTable.id))
       .where(userConditions.length > 0 ? and(...userConditions) : undefined);
 
-    const isPrivileged = req.user?.role === "admin";
+    const isPrivileged = req.user?.role === "admin" &&
+      await hasAdminPermission(req.user.id, "user_management");
     const tutors = rows
       .filter(r => !subject || (r.tutor.subjects ?? []).some(s => s.toLowerCase().includes((subject as string).toLowerCase())))
       .filter(r => !minRating || Number(r.tutor.rating ?? 0) >= Number(minRating))
@@ -134,7 +135,9 @@ router.get("/:id", async (req: any, res) => {
       res.status(404).json({ error: "Tutor not found" });
       return;
     }
-    const isPrivileged = req.user?.role === "admin" || req.user?.id === row.tutor.userId;
+    const isPrivileged = req.user?.id === row.tutor.userId ||
+      (req.user?.role === "admin" &&
+        await hasAdminPermission(req.user.id, "user_management"));
     res.json(buildTutorProfile(row.tutor, row.user, isPrivileged));
   } catch (err) {
     req.log.error({ err }, "get tutor error");
@@ -151,7 +154,9 @@ router.patch("/:id", requireAuth, async (req: any, res) => {
       return;
     }
 
-    if (req.user?.role !== "admin" && req.user?.id !== existing.userId) {
+    const canManageUsers = req.user?.role === "admin" &&
+      await hasAdminPermission(req.user.id, "user_management");
+    if (!canManageUsers && req.user?.id !== existing.userId) {
       res.status(403).json({ error: "Forbidden: You cannot update another tutor's profile" });
       return;
     }
@@ -166,7 +171,7 @@ router.patch("/:id", requireAuth, async (req: any, res) => {
     if (body.subjects !== undefined) updateData.subjects = body.subjects;
     if (body.hourlyRate !== undefined) updateData.hourlyRate = body.hourlyRate;
     if (body.isVerified !== undefined) {
-      if (req.user?.role !== "admin") {
+      if (!canManageUsers) {
         res.status(403).json({ error: "Forbidden: Only admins can change verification status" });
         return;
       }
@@ -206,7 +211,9 @@ router.put("/:id/availability", requireAuth, async (req: any, res) => {
       return;
     }
 
-    if (req.user?.role !== "admin" && req.user?.id !== existing.userId) {
+    const canManageUsers = req.user?.role === "admin" &&
+      await hasAdminPermission(req.user.id, "user_management");
+    if (!canManageUsers && req.user?.id !== existing.userId) {
       res.status(403).json({ error: "Forbidden: You cannot modify another tutor's availability" });
       return;
     }

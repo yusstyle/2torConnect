@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Mail, Lock, ArrowRight, Loader2, Eye, EyeOff, ShieldCheck, RefreshCw } from "lucide-react";
 import { useAuthStore } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
+import { hasAdminPermission } from "@/lib/admin-permissions";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 const SUPER_ADMIN_EMAILS = new Set(["admin2-yusstyle@gmail.com", "yusstyle13@gmail.com"]);
@@ -42,7 +43,12 @@ export default function LoginPage() {
 
   function getRedirectPath(user: any): string {
     if (SUPER_ADMIN_EMAILS.has(user.email.toLowerCase())) return "/superadmin";
-    if (user.role === "admin") return "/admin/dashboard";
+    if (user.role === "admin") {
+      if (hasAdminPermission(user, "dashboard_security") || hasAdminPermission(user, "transactions")) return "/admin/dashboard";
+      if (hasAdminPermission(user, "user_management") || hasAdminPermission(user, "connectfeed_moderation")) return "/admin/users";
+      if (hasAdminPermission(user, "communications")) return "/admin/communications";
+      return "/profile";
+    }
     return `/${user.role}/dashboard`;
   }
 

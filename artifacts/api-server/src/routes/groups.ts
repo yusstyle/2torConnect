@@ -4,7 +4,7 @@ import { db } from "@workspace/db";
 import { sessionsTable, sessionParticipantsTable, sessionGuestParticipantsTable, usersTable } from "@workspace/db";
 import { eq, and, count, sql } from "drizzle-orm";
 import { pushNotification } from "./notifications";
-import { requireAuth } from "../lib/auth-middleware";
+import { hasAdminPermission, requireAuth } from "../lib/auth-middleware";
 
 const router = Router();
 
@@ -582,7 +582,9 @@ router.get("/:id/participants", requireAuth, async (req, res) => {
     const user = (req as any).user;
     const [session] = await db.select().from(sessionsTable).where(eq(sessionsTable.id, sessionId)).limit(1);
     if (!session) return res.status(404).json({ error: "Session not found" });
-    if (user?.role !== "admin" && session.tutorId !== user?.id) {
+    const canManageUsers = user?.role === "admin" &&
+      await hasAdminPermission(user.id, "user_management");
+    if (!canManageUsers && session.tutorId !== user?.id) {
       return res.status(403).json({ error: "Only the session tutor can view participants" });
     }
 
@@ -664,7 +666,10 @@ router.delete("/:id/guests/:guestId", requireAuth, async (req, res) => {
     const guestId = Number(req.params.guestId);
     const [session] = await db.select().from(sessionsTable).where(eq(sessionsTable.id, sessionId)).limit(1);
     if (!session) return res.status(404).json({ error: "Session not found" });
-    if (session.tutorId !== tutorId && (req as any).user?.role !== "admin") {
+    const user = (req as any).user;
+    const canManageUsers = user?.role === "admin" &&
+      await hasAdminPermission(user.id, "user_management");
+    if (session.tutorId !== tutorId && !canManageUsers) {
       return res.status(403).json({ error: "Only the session tutor can remove guests" });
     }
 

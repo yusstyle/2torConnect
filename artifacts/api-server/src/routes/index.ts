@@ -23,7 +23,7 @@ import referralsRouter from "./referrals";
 import groupsRouter from "./groups";
 import pastQuestionsRouter from "./past-questions";
 import { processEmailQueue } from "../lib/email-queue";
-import { requireAdmin } from "../lib/auth-middleware";
+import { requireAdminPermission } from "../lib/auth-middleware";
 import { timingSafeEqual } from "node:crypto";
 import { db } from "@workspace/db";
 import { notificationsTable, sessionsTable } from "@workspace/db";
@@ -155,7 +155,7 @@ router.get("/cron/process-email-queue", (req, res, next) => {
     }
   }
 
-  requireAdmin(req, res, () => next());
+  requireAdminPermission("communications")(req, res, next);
 }, async (req, res) => {
   try {
     const result = await processEmailQueue(85);

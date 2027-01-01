@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { requireAuth } from "../lib/auth-middleware";
+import { hasAdminPermission, requireAuth } from "../lib/auth-middleware";
 import { db } from "@workspace/db";
 import { sponsorshipRequestsTable, usersTable, studentsTable } from "@workspace/db";
 import { eq, desc, and } from "drizzle-orm";
@@ -78,7 +78,9 @@ router.delete("/:id", authMiddleware, async (req: any, res) => {
     const id = Number(req.params.id);
     const [row] = await db.select().from(sponsorshipRequestsTable).where(eq(sponsorshipRequestsTable.id, id)).limit(1);
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
-    if (row.studentId !== req.authUser.id && req.authUser.role !== "admin") {
+    const canManageUsers = req.authUser.role === "admin" &&
+      await hasAdminPermission(req.authUser.id, "user_management");
+    if (row.studentId !== req.authUser.id && !canManageUsers) {
       res.status(403).json({ error: "Forbidden" }); return;
     }
     await db.delete(sponsorshipRequestsTable).where(eq(sponsorshipRequestsTable.id, id));

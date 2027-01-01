@@ -6,6 +6,7 @@ import { db } from "@workspace/db";
 import { materialsTable, tutorsTable } from "@workspace/db";
 import { eq, desc, and, ilike, SQL } from "drizzle-orm";
 import { verifyToken } from "../lib/jwt";
+import { hasAdminPermission } from "../lib/auth-middleware";
 
 const router: IRouter = Router();
 
@@ -141,7 +142,9 @@ router.delete("/:id", async (req, res) => {
 
     const [material] = await db.select().from(materialsTable).where(eq(materialsTable.id, Number(req.params.id))).limit(1);
     if (!material) { res.status(404).json({ error: "Not found" }); return; }
-    if (material.uploadedBy !== payload.id && payload.role !== "admin") {
+    const canManageUsers = payload.role === "admin" &&
+      await hasAdminPermission(payload.id, "user_management");
+    if (material.uploadedBy !== payload.id && !canManageUsers) {
       res.status(403).json({ error: "Forbidden" }); return;
     }
 

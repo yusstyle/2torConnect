@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, pgEnum, boolean, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, pgEnum, boolean, integer, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -13,6 +13,7 @@ export const usersTable = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: roleEnum("role").notNull(),
   roleBeforeAdmin: roleEnum("role_before_admin"),
+  adminPermissions: jsonb("admin_permissions").$type<string[] | null>().default(null),
   phone: text("phone"),
   status: statusEnum("status").notNull().default("pending"),
   avatarUrl: text("avatar_url"),

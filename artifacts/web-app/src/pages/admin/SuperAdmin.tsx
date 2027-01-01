@@ -3,10 +3,11 @@ import { useAuthStore } from "@/lib/auth";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { getApiUrl } from "@/lib/api";
+import { ADMIN_PERMISSION_OPTIONS } from "@/lib/admin-permissions";
 import {
   Shield, UserPlus, Trash2, Loader2, RefreshCw,
   Eye, EyeOff, CheckCircle, XCircle, Key, LogOut,
-  Users, Mail, Lock, User, BadgeCheck, UserCheck
+  Users, Mail, Lock, User, BadgeCheck, UserCheck, LayoutDashboard
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -18,8 +19,67 @@ interface Admin {
   email: string;
   status: string;
   roleBeforeAdmin?: string | null;
+  adminPermissions?: string[] | null;
   createdAt: string;
   lastLogin?: string;
+}
+
+function PermissionPicker({
+  value,
+  onChange,
+}: {
+  value: string[];
+  onChange: (permissions: string[]) => void;
+}) {
+  const allSelected = value.includes("all") ||
+    ADMIN_PERMISSION_OPTIONS.every((option) => value.includes(option.value));
+
+  const toggle = (permission: string) => {
+    if (permission === "all") {
+      onChange(allSelected ? [] : ["all"]);
+      return;
+    }
+
+    const current = value.includes("all")
+      ? ADMIN_PERMISSION_OPTIONS.map((option) => option.value)
+      : value;
+    onChange(
+      current.includes(permission)
+        ? current.filter((item) => item !== permission)
+        : [...current, permission],
+    );
+  };
+
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm text-white font-semibold mb-2">Admin access</legend>
+      <label className="flex items-center gap-2 text-sm text-accent font-semibold">
+        <input type="checkbox" checked={allSelected} onChange={() => toggle("all")} />
+        All Admin Access
+      </label>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-1">
+        {ADMIN_PERMISSION_OPTIONS.map((option) => (
+          <label key={option.value} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={value.includes("all") || value.includes(option.value)}
+              onChange={() => toggle(option.value)}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function describePermissions(permissions?: string[] | null): string {
+  if (!permissions || permissions.includes("all")) return "All Admin Access";
+  if (permissions.length === 0) return "No admin sections assigned";
+  return permissions
+    .map((permission) => ADMIN_PERMISSION_OPTIONS.find((option) => option.value === permission)?.label)
+    .filter(Boolean)
+    .join(", ");
 }
 
 export default function SuperAdminPage() {
@@ -34,14 +94,19 @@ export default function SuperAdminPage() {
   const [showAssignForm, setShowAssignForm] = useState(false);
   const [assignmentEmail, setAssignmentEmail] = useState("");
   const [assigning, setAssigning] = useState(false);
+  const [assignmentPermissions, setAssignmentPermissions] = useState<string[]>(["all"]);
   const [showPassword, setShowPassword] = useState(false);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newAdminPermissions, setNewAdminPermissions] = useState<string[]>(["all"]);
 
   const [resetId, setResetId] = useState<number | null>(null);
   const [newPassword, setNewPassword] = useState("");
+  const [permissionEditId, setPermissionEditId] = useState<number | null>(null);
+  const [editedPermissions, setEditedPermissions] = useState<string[]>([]);
+  const [savingPermissions, setSavingPermissions] = useState(false);
 
   useEffect(() => {
     if (!user || !SUPER_ADMIN_EMAILS.has(user.email.toLowerCase())) {
@@ -78,7 +143,7 @@ export default function SuperAdminPage() {
       const res = await fetch(`${getApiUrl()}/superadmin/admins`, {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ email: assignmentEmail.trim() }),
+        body: JSON.stringify({ email: assignmentEmail.trim(), permissions: assignmentPermissions }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed");
@@ -94,6 +159,7 @@ export default function SuperAdminPage() {
         });
       }
       setAssignmentEmail("");
+      setAssignmentPermissions(["all"]);
       setShowAssignForm(false);
       loadAdmins();
     } catch (e: any) {
@@ -110,12 +176,12 @@ export default function SuperAdminPage() {
       const res = await fetch(`${getApiUrl()}/superadmin/admins`, {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name, email, password, permissions: newAdminPermissions }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed");
       toast({ title: "Admin created", description: `${name} can now log in as an admin.` });
-      setName(""); setEmail(""); setPassword(""); setShowForm(false);
+      setName(""); setEmail(""); setPassword(""); setNewAdminPermissions(["all"]); setShowForm(false);
       loadAdmins();
     } catch (e: any) {
       toast({ variant: "destructive", title: "Failed to create admin", description: e.message });
@@ -168,6 +234,26 @@ export default function SuperAdminPage() {
       setResetId(null); setNewPassword("");
     } catch {
       toast({ variant: "destructive", title: "Failed to update password" });
+    }
+  };
+
+  const savePermissions = async (id: number) => {
+    setSavingPermissions(true);
+    try {
+      const res = await fetch(`${getApiUrl()}/superadmin/admins/${id}`, {
+        method: "PATCH",
+        headers: authHeaders(),
+        body: JSON.stringify({ permissions: editedPermissions }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed to update access");
+      toast({ title: "Admin access updated", description: "The new permissions are enforced immediately. The admin may need to refresh to update their menu." });
+      setPermissionEditId(null);
+      loadAdmins();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Failed to update access", description: e.message });
+    } finally {
+      setSavingPermissions(false);
     }
   };
 
@@ -240,6 +326,12 @@ export default function SuperAdminPage() {
         <div className="flex items-center justify-between">
           <h2 className="text-white font-bold text-lg">Manage Admins</h2>
           <div className="flex gap-2">
+            <button
+              onClick={() => setLocation("/admin/dashboard")}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-sm transition-all"
+            >
+              <LayoutDashboard className="w-4 h-4" /> Admin Dashboard
+            </button>
             <button onClick={loadAdmins} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-white transition-all text-sm">
               <RefreshCw className="w-4 h-4" /> Refresh
             </button>
@@ -287,6 +379,7 @@ export default function SuperAdminPage() {
                 Add Admin
               </button>
             </div>
+            <PermissionPicker value={assignmentPermissions} onChange={setAssignmentPermissions} />
           </form>
         )}
 
@@ -346,6 +439,7 @@ export default function SuperAdminPage() {
                 </button>
               </div>
             </div>
+            <PermissionPicker value={newAdminPermissions} onChange={setNewAdminPermissions} />
             <div className="flex justify-end gap-3">
               <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2.5 rounded-xl bg-white/5 text-muted-foreground hover:text-white transition-colors text-sm">
                 Cancel
@@ -392,6 +486,7 @@ export default function SuperAdminPage() {
                         </span>
                       </div>
                       <p className="text-sm text-muted-foreground">{admin.email}</p>
+                      <p className="text-xs text-accent mt-1">Access: {describePermissions(admin.adminPermissions)}</p>
                       {admin.roleBeforeAdmin && (
                         <p className="text-xs text-muted-foreground mt-1">Assigned from a {admin.roleBeforeAdmin} account</p>
                       )}
@@ -401,6 +496,15 @@ export default function SuperAdminPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2 shrink-0">
+                      <button
+                        onClick={() => {
+                          setPermissionEditId(permissionEditId === admin.id ? null : admin.id);
+                          setEditedPermissions(admin.adminPermissions ?? ["all"]);
+                        }}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-accent/10 text-accent hover:bg-accent/20 transition-colors"
+                      >
+                        <Shield className="w-3.5 h-3.5" /> Access
+                      </button>
                       <button
                         onClick={() => toggleStatus(admin.id, admin.status)}
                         className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
@@ -425,6 +529,27 @@ export default function SuperAdminPage() {
                       </button>
                     </div>
                   </div>
+
+                  {permissionEditId === admin.id && (
+                    <div className="mt-4 ml-15 pl-15 space-y-3">
+                      <PermissionPicker value={editedPermissions} onChange={setEditedPermissions} />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          onClick={() => setPermissionEditId(null)}
+                          className="px-3 py-1.5 rounded-lg bg-white/5 text-muted-foreground hover:text-white text-xs"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={() => savePermissions(admin.id)}
+                          disabled={savingPermissions}
+                          className="px-3 py-1.5 rounded-lg bg-accent/20 text-accent hover:bg-accent/30 text-xs font-semibold disabled:opacity-50"
+                        >
+                          {savingPermissions ? "Saving..." : "Save access"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Inline password reset */}
                   {resetId === admin.id && (
@@ -467,7 +592,7 @@ export default function SuperAdminPage() {
             </div>
             <div className="bg-white/5 rounded-xl p-3">
               <p className="text-accent font-semibold mb-1">Regular Admins</p>
-              <p>Access to <code>/admin/dashboard</code>, user management, and transactions. Cannot access this Super Admin panel.</p>
+              <p>Receive only the sections selected for them, or All Admin Access. They cannot access this Super Admin panel.</p>
             </div>
           </div>
         </div>

@@ -82,6 +82,8 @@ CREATE TABLE IF NOT EXISTS session_guest_participants (
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS role_before_admin role;
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_permissions JSONB;
+
 ALTER TABLE students ADD COLUMN IF NOT EXISTS id_card_url TEXT;
 
 ALTER TABLE students ADD COLUMN IF NOT EXISTS id_reupload_requested BOOLEAN NOT NULL DEFAULT false;

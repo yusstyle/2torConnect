@@ -2,9 +2,10 @@ import { ReactNode, useEffect, useState, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuthStore } from "@/lib/auth";
 import { Logo } from "@/components/Logo";
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import {
   LogOut, LayoutDashboard, Users, BookOpen,
-  CreditCard, MessageSquare, Calendar,
+  CreditCard, MessageSquare, Calendar, Mail, Shield,
   Search, FileText, X, Video, Globe, GraduationCap, UserCircle, HandCoins, Wallet, Sparkles,
   Trophy, Gift, Users2, ClipboardList, MoreHorizontal, ChevronUp, Calculator, Smartphone,
   Zap, Layers, PenTool, Headphones,
@@ -119,7 +120,6 @@ export function DashboardLayout({ children, role: roleProp, title }: DashboardLa
     admin: [
       { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
       { label: "Users", href: "/admin/users", icon: Users },
-      { label: "Sessions", href: "/admin/sessions", icon: BookOpen },
       { label: "Transactions", href: "/admin/transactions", icon: CreditCard },
       { label: "ConnectFeed", href: "/socialise", icon: Globe },
       { label: "My Profile", href: "/profile", icon: UserCircle },
@@ -158,8 +158,32 @@ export function DashboardLayout({ children, role: roleProp, title }: DashboardLa
     ],
   };
 
-  const currentNav = allNavItems[role] || allNavItems[user.role] || [];
-  const bottomNav = mobileBottomItems[role] || mobileBottomItems[user.role] || [];
+  const isSuperAdmin = ["admin2-yusstyle@gmail.com", "yusstyle13@gmail.com"].includes(user.email.toLowerCase());
+  const canDashboard = hasAdminPermission(user, "dashboard_security") || hasAdminPermission(user, "transactions");
+  const canUsersOrModeration = hasAdminPermission(user, "user_management") || hasAdminPermission(user, "connectfeed_moderation");
+  const adminNav = (allNavItems.admin ?? []).filter((item) => {
+    if (item.href === "/admin/dashboard") return canDashboard;
+    if (item.href === "/admin/users") return canUsersOrModeration;
+    if (item.href === "/admin/transactions") return hasAdminPermission(user, "transactions");
+    return true;
+  });
+  if (hasAdminPermission(user, "communications")) {
+    adminNav.push({ label: "Email & Broadcasts", href: "/admin/communications", icon: Mail });
+  }
+  if (isSuperAdmin) {
+    adminNav.push({ label: "Super Admin Control", href: "/superadmin", icon: Shield });
+  }
+
+  const currentNav = role === "admin" ? adminNav : allNavItems[role] || allNavItems[user.role] || [];
+  const bottomNav = role === "admin"
+    ? (mobileBottomItems.admin ?? []).filter((item) => {
+      if (item.href === "/admin/dashboard") return canDashboard;
+      if (item.href === "/admin/users") return canUsersOrModeration;
+      if (item.href === "/admin/transactions") return hasAdminPermission(user, "transactions");
+      if (item.href === "/admin/sessions") return false;
+      return true;
+    })
+    : mobileBottomItems[role] || mobileBottomItems[user.role] || [];
   // "More" drawer shows items NOT already in bottom bar
   const bottomHrefs = new Set(bottomNav.map((i) => i.href));
   const moreItems = currentNav.filter((i) => !bottomHrefs.has(i.href));

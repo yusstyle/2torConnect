@@ -11,7 +11,7 @@ import path from "path";
 import fs from "fs";
 import { persistUpload } from "../lib/cloudinary";
 import crypto from "crypto";
-import { requireAdmin } from "../lib/auth-middleware";
+import { requireAdminPermission } from "../lib/auth-middleware";
 
 // --- Storage strategy ---
 //
@@ -349,7 +349,7 @@ router.post("/posts/:id/report", authMiddleware, async (req: any, res) => {
   }
 });
 
-router.get("/admin/reports", requireAdmin, async (req: any, res) => {
+router.get("/admin/reports", requireAdminPermission("connectfeed_moderation"), async (req: any, res) => {
   try {
     const reports = await db.select().from(socialPostReportsTable)
       .where(eq(socialPostReportsTable.status, "pending"))
@@ -384,7 +384,7 @@ router.get("/admin/reports", requireAdmin, async (req: any, res) => {
   }
 });
 
-router.patch("/admin/reports/:id/dismiss", requireAdmin, async (req: any, res) => {
+router.patch("/admin/reports/:id/dismiss", requireAdminPermission("connectfeed_moderation"), async (req: any, res) => {
   try {
     const reportId = Number(req.params.id);
     if (!Number.isInteger(reportId) || reportId < 1) {
@@ -406,7 +406,7 @@ router.patch("/admin/reports/:id/dismiss", requireAdmin, async (req: any, res) =
   }
 });
 
-router.delete("/admin/posts/:id", requireAdmin, async (req: any, res) => {
+router.delete("/admin/posts/:id", requireAdminPermission("connectfeed_moderation"), async (req: any, res) => {
   try {
     const postId = Number(req.params.id);
     if (!Number.isInteger(postId) || postId < 1) {

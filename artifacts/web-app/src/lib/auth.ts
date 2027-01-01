@@ -2,10 +2,12 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { UserProfile } from '@workspace/api-client-react';
 
+export type AuthUser = UserProfile & { adminPermissions?: string[] | null };
+
 interface AuthState {
-  user: UserProfile | null;
+  user: AuthUser | null;
   token: string | null;
-  login: (user: UserProfile, token: string) => void;
+  login: (user: AuthUser, token: string) => void;
   logout: () => void;
   isAuthenticated: boolean;
 }

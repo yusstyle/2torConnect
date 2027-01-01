@@ -3,7 +3,11 @@ import { db } from "@workspace/db";
 import { usersTable, sessionsTable, transactionsTable, notificationsTable } from "@workspace/db";
 import { eq, and, count, sql } from "drizzle-orm";
 import { sendCustomEmail } from "../lib/email";
-import { requireAdmin } from "../lib/auth-middleware";
+import {
+  hasAdminPermission,
+  requireAdminAnyPermission,
+  requireAdminPermission,
+} from "../lib/auth-middleware";
 import { initSecurityTable } from "../lib/security";
 import { pushNotification } from "./notifications";
 import { sendWebPushNotification } from "../lib/web-push";
@@ -12,8 +16,13 @@ import { enqueueBroadcast, processEmailQueue, getEmailQueueStatus } from "../lib
 const router: IRouter = Router();
 
 // GET /admin/stats - strictly protected: Admin access only
-router.get("/stats", requireAdmin, async (req, res) => {
+router.get("/stats", requireAdminAnyPermission(["dashboard_security", "transactions"]), async (req, res) => {
   try {
+    const userId = req.user!.id;
+    const [canViewFinance, canManageUsers] = await Promise.all([
+      hasAdminPermission(userId, "transactions"),
+      hasAdminPermission(userId, "user_management"),
+    ]);
     const [{ total: totalUsers }] = await db.select({ total: count() }).from(usersTable);
     const [{ total: totalStudents }] = await db.select({ total: count() }).from(usersTable).where(eq(usersTable.role, "student"));
     const [{ total: totalTutors }] = await db.select({ total: count() }).from(usersTable).where(eq(usersTable.role, "tutor"));
@@ -123,7 +132,7 @@ router.get("/stats", requireAdmin, async (req, res) => {
       { role: "investor", count: Math.max(0, Number(totalUsers) - Number(totalStudents) - Number(totalTutors)) },
     ];
 
-    res.json({
+    const response: Record<string, unknown> = {
       totalUsers: Number(totalUsers),
       totalStudents: Number(totalStudents),
       totalTutors: Number(totalTutors),
@@ -135,7 +144,17 @@ router.get("/stats", requireAdmin, async (req, res) => {
       recentUsers,
       roleBreakdown,
       chartData,
-    });
+    };
+    if (!canViewFinance) {
+      delete response.totalRevenue;
+      delete response.platformCommission;
+      delete response.platformWithdrawn;
+      delete response.platformAvailableBalance;
+      response.chartData = chartData.map(({ month, sessions }) => ({ month, sessions }));
+    }
+    if (!canManageUsers) response.recentUsers = [];
+
+    res.json(response);
   } catch (err) {
     req.log.error({ err }, "failed to fetch admin stats");
     res.status(500).json({ error: "Failed to fetch admin stats" });
@@ -143,7 +162,7 @@ router.get("/stats", requireAdmin, async (req, res) => {
 });
 
 // GET /admin/security-logs - Strictly Admin only
-router.get("/security-logs", requireAdmin, async (req, res) => {
+router.get("/security-logs", requireAdminPermission("dashboard_security"), async (req, res) => {
   try {
     await initSecurityTable();
     const result = await db.execute(sql`
@@ -160,7 +179,7 @@ router.get("/security-logs", requireAdmin, async (req, res) => {
 });
 
 // GET /admin/recipient-stats - Strictly Admin only
-router.get("/recipient-stats", requireAdmin, async (_req, res) => {
+router.get("/recipient-stats", requireAdminPermission("communications"), async (_req, res) => {
   try {
     const [studentsActive] = await db.select({ total: count() }).from(usersTable).where(and(eq(usersTable.role, "student"), eq(usersTable.status, "active")));
     const [tutorsActive] = await db.select({ total: count() }).from(usersTable).where(and(eq(usersTable.role, "tutor"), eq(usersTable.status, "active")));
@@ -182,7 +201,7 @@ router.get("/recipient-stats", requireAdmin, async (_req, res) => {
 });
 
 // GET /admin/email-queue-status - Fetch queue status & auto-drain if ready
-router.get("/email-queue-status", requireAdmin, async (_req, res) => {
+router.get("/email-queue-status", requireAdminPermission("communications"), async (_req, res) => {
   try {
     const status = await getEmailQueueStatus();
 
@@ -199,7 +218,7 @@ router.get("/email-queue-status", requireAdmin, async (_req, res) => {
 });
 
 // POST /admin/process-email-queue - Manually trigger queue worker
-router.post("/process-email-queue", requireAdmin, async (_req, res) => {
+router.post("/process-email-queue", requireAdminPermission("communications"), async (_req, res) => {
   try {
     const result = await processEmailQueue(85);
     res.json(result);
@@ -210,7 +229,7 @@ router.post("/process-email-queue", requireAdmin, async (_req, res) => {
 });
 
 // POST /admin/send-email -- send a message to one user or target audience with automated hourly queueing
-router.post("/send-email", requireAdmin, async (req: any, res) => {
+router.post("/send-email", requireAdminPermission("communications"), async (req: any, res) => {
   try {
     const {
       recipientType, // "single" | "students" | "tutors" | "investors" | "all"

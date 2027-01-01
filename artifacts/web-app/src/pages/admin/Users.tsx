@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useListUsers, useUpdateUser } from "@workspace/api-client-react";
+import { getListUsersQueryKey, useListUsers, useUpdateUser } from "@workspace/api-client-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { format } from "date-fns";
 import {
@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/lib/auth";
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
@@ -66,9 +67,12 @@ interface QueueStatus {
   nextRunInMinutes: number;
 }
 
-export default function AdminUsersPage() {
-  const { token } = useAuthStore();
+export default function AdminUsersPage({ communicationsOnly = false }: { communicationsOnly?: boolean }) {
+  const { user, token } = useAuthStore();
   const { toast } = useToast();
+  const canManageUsers = hasAdminPermission(user, "user_management");
+  const canModerateFeed = hasAdminPermission(user, "connectfeed_moderation");
+  const canCommunicate = hasAdminPermission(user, "communications");
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -206,14 +210,16 @@ export default function AdminUsersPage() {
   };
 
   useEffect(() => {
+    if (!canCommunicate) return;
     fetchQueueStatus();
     const interval = setInterval(fetchQueueStatus, 30000);
     return () => clearInterval(interval);
-  }, [token]);
+  }, [token, canCommunicate]);
 
   useEffect(() => {
+    if (!canModerateFeed) return;
     fetchReportedPosts();
-  }, [token]);
+  }, [token, canModerateFeed]);
 
   useEffect(() => {
     if (composeTarget) {
@@ -301,9 +307,13 @@ export default function AdminUsersPage() {
     }
   };
 
-  const { data, isLoading, refetch } = useListUsers(
-    { search: search || undefined, role: (roleFilter as any) || undefined, page, limit: 20 }
-  );
+  const userListParams = { search: search || undefined, role: (roleFilter as any) || undefined, page, limit: 20 };
+  const { data, isLoading, refetch } = useListUsers(userListParams, {
+    query: {
+      enabled: canManageUsers && !communicationsOnly,
+      queryKey: getListUsersQueryKey(userListParams),
+    },
+  });
 
   const updateMutation = useUpdateUser({
     mutation: {
@@ -353,8 +363,9 @@ export default function AdminUsersPage() {
       : recipientStats?.activeAll;
 
   return (
-    <DashboardLayout role="admin" title="User Management">
+    <DashboardLayout role="admin" title={communicationsOnly ? "Email & Broadcasts" : canManageUsers ? "User Management" : "ConnectFeed Reports"}>
       <div className="space-y-4">
+        {!communicationsOnly && canModerateFeed && (
         <section id="feed-reports" className="glass-panel rounded-2xl overflow-hidden border border-red-500/20">
           <div className="p-4 border-b border-white/5 flex items-center justify-between gap-3">
             <div>
@@ -396,9 +407,10 @@ export default function AdminUsersPage() {
             </div>
           )}
         </section>
+        )}
 
         {/* Automated Email Queue Progress Banner */}
-        {queueStatus && queueStatus.pending > 0 && (
+        {canCommunicate && queueStatus && queueStatus.pending > 0 && (
           <div className="glass-panel p-4 rounded-2xl border border-accent/40 bg-gradient-to-r from-accent/15 via-background to-blue-950/30">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
               <div className="flex items-center gap-3">
@@ -446,6 +458,25 @@ export default function AdminUsersPage() {
           </div>
         )}
 
+        {communicationsOnly && canCommunicate && (
+          <div className="glass-panel rounded-2xl p-5 flex flex-wrap gap-3">
+            <button
+              onClick={() => { setTargetAudience("students"); setComposeTarget({ type: "broadcast" }); }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 text-sm font-semibold border border-blue-500/20"
+            >
+              <GraduationCap className="w-4 h-4" /> Message Students
+            </button>
+            <button
+              onClick={() => { setTargetAudience("all"); setComposeTarget({ type: "broadcast" }); }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent/10 text-accent hover:bg-accent/20 text-sm font-semibold border border-accent/20"
+            >
+              <Mail className="w-4 h-4" /> Broadcast Message
+            </button>
+          </div>
+        )}
+
+        {!communicationsOnly && canManageUsers && (
+        <>
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
@@ -473,6 +504,7 @@ export default function AdminUsersPage() {
           <div className="p-4 border-b border-white/5 flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm text-muted-foreground">{total} total registered users</span>
             <div className="flex items-center gap-2">
+              {canCommunicate && (
               <button
                 onClick={() => {
                   setTargetAudience("students");
@@ -481,6 +513,8 @@ export default function AdminUsersPage() {
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 text-xs font-semibold transition-colors border border-blue-500/20">
                 <GraduationCap className="w-3.5 h-3.5" /> Message Students
               </button>
+              )}
+              {canCommunicate && (
               <button
                 onClick={() => {
                   setTargetAudience("all");
@@ -489,6 +523,7 @@ export default function AdminUsersPage() {
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/10 text-accent hover:bg-accent/20 text-xs font-semibold transition-colors border border-accent/20">
                 <Mail className="w-3.5 h-3.5" /> Broadcast Message
               </button>
+              )}
             </div>
           </div>
 
@@ -553,11 +588,11 @@ export default function AdminUsersPage() {
                           {user.idReuploadRequested ? "ID requested" : "Request ID"}
                         </button>
                       )}
-                      <button
+                      {canCommunicate && <button
                         onClick={() => setComposeTarget({ type: "single", id: user.id, name: user.name })}
                         className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/5 text-white/70 hover:bg-white/10 text-xs font-medium transition-colors">
                         <Mail className="w-3.5 h-3.5" /> Message
-                      </button>
+                      </button>}
                       {user.status !== "active" && (
                         <button onClick={() => activateUser(user.id)}
                           disabled={updateMutation.isPending}
@@ -600,10 +635,13 @@ export default function AdminUsersPage() {
             </button>
           </div>
         )}
+        </>
+        )}
+
       </div>
 
       {/* Document viewer modal */}
-      {docUser && (
+      {canManageUsers && docUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setDocUser(null)}>
           <div className="w-full max-w-lg bg-[#0f1117] border border-white/10 rounded-3xl overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between p-5 border-b border-white/10">
@@ -661,7 +699,7 @@ export default function AdminUsersPage() {
       )}
 
       {/* Upgraded Compose Message / Broadcast Modal */}
-      {composeTarget && (
+      {canCommunicate && composeTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => !sending && setComposeTarget(null)}>
           <div className="w-full max-w-lg bg-[#0f1117] border border-white/10 rounded-3xl overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between p-5 border-b border-white/10">
@@ -848,4 +886,8 @@ export default function AdminUsersPage() {
       )}
     </DashboardLayout>
   );
+}
+
+export function AdminCommunicationsPage() {
+  return <AdminUsersPage communicationsOnly />;
 }

@@ -3,12 +3,12 @@ import { db } from "@workspace/db";
 import { usersTable, studentsTable, tutorsTable, investorsTable, notificationsTable } from "@workspace/db";
 import { eq, ilike, or, count, and } from "drizzle-orm";
 import { UpdateUserBody } from "@workspace/api-zod";
-import { requireAuth, requireAdmin } from "../lib/auth-middleware";
+import { hasAdminPermission, requireAuth, requireAdminPermission } from "../lib/auth-middleware";
 
 const router: IRouter = Router();
 
 // GET /users - Admin access only: lists all users with their full data & verification documents
-router.get("/", requireAdmin, async (req, res) => {
+router.get("/", requireAdminPermission("user_management"), async (req, res) => {
   try {
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 20;
@@ -76,8 +76,13 @@ router.get("/", requireAdmin, async (req, res) => {
 router.get("/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    if (req.user?.role !== "admin" && req.user?.id !== id) {
+    const isSelf = req.user?.id === id;
+    if (!isSelf && req.user?.role !== "admin") {
       res.status(403).json({ error: "Forbidden: You can only view your own profile" });
+      return;
+    }
+    if (!isSelf && !await hasAdminPermission(req.user!.id, "user_management")) {
+      res.status(403).json({ error: "Forbidden: User management access required" });
       return;
     }
 
@@ -97,16 +102,21 @@ router.get("/:id", requireAuth, async (req, res) => {
 router.patch("/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    if (req.user?.role !== "admin" && req.user?.id !== id) {
+    const isSelf = req.user?.id === id;
+    if (!isSelf && req.user?.role !== "admin") {
       res.status(403).json({ error: "Forbidden: You can only update your own profile" });
+      return;
+    }
+    if (!isSelf && !await hasAdminPermission(req.user!.id, "user_management")) {
+      res.status(403).json({ error: "Forbidden: User management access required" });
       return;
     }
 
     const body = UpdateUserBody.parse(req.body);
     const updateData: any = {};
     if (body.status) {
-      if (req.user?.role !== "admin") {
-        res.status(403).json({ error: "Forbidden: Only admins can change user status" });
+      if (req.user?.role !== "admin" || !await hasAdminPermission(req.user.id, "user_management")) {
+        res.status(403).json({ error: "Forbidden: User management access required" });
         return;
       }
       updateData.status = body.status;
@@ -119,7 +129,7 @@ router.patch("/:id", requireAuth, async (req, res) => {
       res.status(404).json({ error: "User not found" });
       return;
     }
-    res.json({ id: user.id, name: user.name, email: user.email, role: user.role, phone: user.phone, status: user.status, avatarUrl: user.avatarUrl ?? null, createdAt: user.createdAt, lastLogin: user.lastLogin, bankName: user.bankName ?? null, bankAccountNumber: user.bankAccountNumber ?? null, bankAccountName: user.bankAccountName ?? null });
+    res.json({ id: user.id, name: user.name, email: user.email, role: user.role, phone: user.phone, status: user.status, avatarUrl: user.avatarUrl ?? null, createdAt: user.createdAt, lastLogin: user.lastLogin });
   } catch (err) {
     req.log.error({ err }, "update user error");
     res.status(500).json({ error: "Failed to update user" });
@@ -130,8 +140,13 @@ router.patch("/:id", requireAuth, async (req, res) => {
 router.patch("/:id/username", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    if (req.user?.role !== "admin" && req.user?.id !== id) {
+    const isSelf = req.user?.id === id;
+    if (!isSelf && req.user?.role !== "admin") {
       res.status(403).json({ error: "Forbidden: You can only update your own username" });
+      return;
+    }
+    if (!isSelf && !await hasAdminPermission(req.user!.id, "transactions")) {
+      res.status(403).json({ error: "Forbidden: Transactions access required" });
       return;
     }
 
@@ -155,8 +170,13 @@ router.patch("/:id/username", requireAuth, async (req, res) => {
 router.patch("/:id/bank-details", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    if (req.user?.role !== "admin" && req.user?.id !== id) {
+    const isSelf = req.user?.id === id;
+    if (!isSelf && req.user?.role !== "admin") {
       res.status(403).json({ error: "Forbidden: You can only update your own bank details" });
+      return;
+    }
+    if (!isSelf && !await hasAdminPermission(req.user!.id, "transactions")) {
+      res.status(403).json({ error: "Forbidden: Transactions access required" });
       return;
     }
 
@@ -183,7 +203,7 @@ router.patch("/:id/bank-details", requireAuth, async (req, res) => {
 });
 
 // PATCH /users/:id/verify - Strictly Admin only
-router.patch("/:id/verify", requireAdmin, async (req, res) => {
+router.patch("/:id/verify", requireAdminPermission("user_management"), async (req, res) => {
   try {
     const userId = Number(req.params.id);
     const { isVerified } = req.body;
@@ -207,7 +227,7 @@ router.patch("/:id/verify", requireAdmin, async (req, res) => {
   }
 });
 
-router.post("/:id/request-id-reupload", requireAdmin, async (req, res) => {
+router.post("/:id/request-id-reupload", requireAdminPermission("user_management"), async (req, res) => {
   try {
     const userId = Number(req.params.id);
     if (!Number.isInteger(userId) || userId < 1) {

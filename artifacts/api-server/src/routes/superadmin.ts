@@ -7,13 +7,14 @@ import bcrypt from "bcryptjs";
 import { randomBytes, randomInt } from "crypto";
 import { sendOtpEmail } from "../lib/email";
 import { requireSuperAdmin, SUPER_ADMIN_EMAIL } from "../lib/auth-middleware";
+import { parseAdminPermissions } from "../lib/admin-permissions";
 
 const router: IRouter = Router();
 
 router.get("/admins", requireSuperAdmin, async (req, res) => {
   try {
     const admins = await db
-      .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email, status: usersTable.status, roleBeforeAdmin: usersTable.roleBeforeAdmin, createdAt: usersTable.createdAt, lastLogin: usersTable.lastLogin })
+      .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email, status: usersTable.status, roleBeforeAdmin: usersTable.roleBeforeAdmin, adminPermissions: usersTable.adminPermissions, createdAt: usersTable.createdAt, lastLogin: usersTable.lastLogin })
       .from(usersTable)
       .where(eq(usersTable.role, "admin"));
     const filtered = admins.filter(a => a.email !== SUPER_ADMIN_EMAIL && a.email !== "yusstyle13@gmail.com");
@@ -25,6 +26,14 @@ router.get("/admins", requireSuperAdmin, async (req, res) => {
 
 router.post("/admins", requireSuperAdmin, async (req, res) => {
   try {
+    const permissions = req.body.permissions === undefined
+      ? ["all"] as const
+      : parseAdminPermissions(req.body.permissions);
+    if (!permissions) {
+      res.status(400).json({ error: "Admin permissions are invalid" });
+      return;
+    }
+
     const isAssignment = req.body.userId !== undefined || (
       typeof req.body.email === "string" &&
       req.body.name === undefined &&
@@ -71,6 +80,7 @@ router.post("/admins", requireSuperAdmin, async (req, res) => {
             passwordHash,
             role: "admin",
             status: "active",
+            adminPermissions: [...permissions],
           }).returning();
           await tx.delete(otpCodesTable).where(and(
             eq(otpCodesTable.email, email),
@@ -113,7 +123,7 @@ router.post("/admins", requireSuperAdmin, async (req, res) => {
       }
       const user = await db.transaction(async (tx) => {
         const [updatedUser] = await tx.update(usersTable)
-          .set({ role: "admin", roleBeforeAdmin: existing.role })
+          .set({ role: "admin", roleBeforeAdmin: existing.role, adminPermissions: [...permissions] })
           .where(and(
             eq(usersTable.id, existing.id),
             inArray(usersTable.role, ["student", "tutor", "investor"]),
@@ -159,6 +169,7 @@ router.post("/admins", requireSuperAdmin, async (req, res) => {
       passwordHash,
       role: "admin",
       status: "active",
+      adminPermissions: [...permissions],
     }).returning();
     res.status(201).json({ admin: { id: user.id, name: user.name, email: user.email, status: user.status, createdAt: user.createdAt } });
   } catch (err) {
@@ -173,6 +184,14 @@ router.patch("/admins/:id", requireSuperAdmin, async (req, res) => {
     const updates: any = {};
     if (password?.trim()) updates.passwordHash = await bcrypt.hash(password, 10);
     if (status) updates.status = status;
+    if (req.body.permissions !== undefined) {
+      const permissions = parseAdminPermissions(req.body.permissions);
+      if (!permissions) {
+        res.status(400).json({ error: "Admin permissions are invalid" });
+        return;
+      }
+      updates.adminPermissions = [...permissions];
+    }
     if (Object.keys(updates).length === 0) {
       res.status(400).json({ error: "Nothing to update" });
       return;
@@ -202,7 +221,7 @@ router.delete("/admins/:id", requireSuperAdmin, async (req, res) => {
     }
     if (existing.roleBeforeAdmin) {
       await db.update(usersTable)
-        .set({ role: existing.roleBeforeAdmin, roleBeforeAdmin: null })
+        .set({ role: existing.roleBeforeAdmin, roleBeforeAdmin: null, adminPermissions: null })
         .where(eq(usersTable.id, id));
       res.json({ success: true, restoredRole: existing.roleBeforeAdmin });
       return;
