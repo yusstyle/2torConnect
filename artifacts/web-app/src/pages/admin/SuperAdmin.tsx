@@ -6,7 +6,7 @@ import { getApiUrl } from "@/lib/api";
 import {
   Shield, UserPlus, Trash2, Loader2, RefreshCw,
   Eye, EyeOff, CheckCircle, XCircle, Key, LogOut,
-  Users, Mail, Lock, User, BadgeCheck
+  Users, Mail, Lock, User, BadgeCheck, UserCheck
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -17,8 +17,16 @@ interface Admin {
   name: string;
   email: string;
   status: string;
+  roleBeforeAdmin?: string | null;
   createdAt: string;
   lastLogin?: string;
+}
+
+interface EligibleUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
 }
 
 export default function SuperAdminPage() {
@@ -27,9 +35,13 @@ export default function SuperAdminPage() {
   const { toast } = useToast();
 
   const [admins, setAdmins] = useState<Admin[]>([]);
+  const [eligibleUsers, setEligibleUsers] = useState<EligibleUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [showAssignForm, setShowAssignForm] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState("");
+  const [assigning, setAssigning] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const [name, setName] = useState("");
@@ -45,6 +57,7 @@ export default function SuperAdminPage() {
       return;
     }
     loadAdmins();
+    loadEligibleUsers();
   }, [user]);
 
   const authHeaders = () => ({
@@ -63,6 +76,44 @@ export default function SuperAdminPage() {
       toast({ variant: "destructive", title: "Could not load admins" });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadEligibleUsers = async () => {
+    try {
+      const res = await fetch(`${getApiUrl()}/superadmin/eligible-users`, { headers: authHeaders() });
+      if (!res.ok) throw new Error("Failed");
+      const data = await res.json();
+      setEligibleUsers(data.users);
+    } catch {
+      toast({ variant: "destructive", title: "Could not load eligible users" });
+    }
+  };
+
+  const assignAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUserId) return;
+    setAssigning(true);
+    try {
+      const res = await fetch(`${getApiUrl()}/superadmin/admins`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ userId: Number(selectedUserId) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed");
+      toast({
+        title: "Admin access assigned",
+        description: `${data.admin.name} must sign out and back in to access the Admin Dashboard.`,
+      });
+      setSelectedUserId("");
+      setShowAssignForm(false);
+      loadAdmins();
+      loadEligibleUsers();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Failed to assign admin", description: e.message });
+    } finally {
+      setAssigning(false);
     }
   };
 
@@ -87,12 +138,15 @@ export default function SuperAdminPage() {
     }
   };
 
-  const deleteAdmin = async (id: number, adminName: string) => {
-    if (!confirm(`Remove admin "${adminName}"? They will lose admin access.`)) return;
+  const deleteAdmin = async (id: number, adminName: string, roleBeforeAdmin?: string | null) => {
+    const message = roleBeforeAdmin
+      ? `Remove admin access from "${adminName}" and restore their ${roleBeforeAdmin} account?`
+      : `Permanently remove admin account "${adminName}"?`;
+    if (!confirm(message)) return;
     try {
       const res = await fetch(`${getApiUrl()}/superadmin/admins/${id}`, { method: "DELETE", headers: authHeaders() });
       if (!res.ok) throw new Error("Failed");
-      toast({ title: "Admin removed" });
+      toast({ title: roleBeforeAdmin ? "Admin access removed" : "Admin account removed" });
       loadAdmins();
     } catch {
       toast({ variant: "destructive", title: "Failed to remove admin" });
@@ -204,14 +258,56 @@ export default function SuperAdminPage() {
               <RefreshCw className="w-4 h-4" /> Refresh
             </button>
             <button
+              onClick={() => { setShowAssignForm(v => !v); setShowForm(false); }}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-sm transition-all"
+            >
+              <UserCheck className="w-4 h-4" />
+              {showAssignForm ? "Cancel" : "Assign Existing User"}
+            </button>
+            <button
               onClick={() => setShowForm(v => !v)}
               className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold text-sm hover:opacity-90 transition-all shadow-lg shadow-primary/25"
             >
               <UserPlus className="w-4 h-4" />
-              {showForm ? "Cancel" : "Add Admin"}
+              {showForm ? "Cancel" : "Create Admin"}
             </button>
           </div>
         </div>
+
+        {showAssignForm && (
+          <form onSubmit={assignAdmin} className="glass-panel rounded-2xl p-6 space-y-4 border border-accent/30">
+            <h3 className="text-white font-bold flex items-center gap-2">
+              <UserCheck className="w-5 h-5 text-accent" /> Assign an Existing Account
+            </h3>
+            <p className="text-muted-foreground text-sm">
+              Select an active student, tutor, or investor account. Their account becomes an admin account with full regular-dashboard access; removing admin access later restores their previous role. They keep the same account and password.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <select
+                value={selectedUserId}
+                onChange={e => setSelectedUserId(e.target.value)}
+                required
+                className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+              >
+                <option value="">Choose an active account...</option>
+                {eligibleUsers.map(candidate => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.name} · {candidate.email} · {candidate.role}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={assigning || !selectedUserId}
+                className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold text-sm disabled:opacity-50"
+              >
+                {assigning ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
+                Assign Admin
+              </button>
+            </div>
+            {eligibleUsers.length === 0 && <p className="text-xs text-muted-foreground">No active non-admin accounts are available.</p>}
+          </form>
+        )}
 
         {/* Create admin form */}
         {showForm && (
@@ -315,6 +411,9 @@ export default function SuperAdminPage() {
                         </span>
                       </div>
                       <p className="text-sm text-muted-foreground">{admin.email}</p>
+                      {admin.roleBeforeAdmin && (
+                        <p className="text-xs text-muted-foreground mt-1">Assigned from a {admin.roleBeforeAdmin} account</p>
+                      )}
                       <p className="text-xs text-muted-foreground mt-1">
                         Created {format(new Date(admin.createdAt), "MMM d, yyyy")}
                         {admin.lastLogin && ` · Last login ${format(new Date(admin.lastLogin), "MMM d, yyyy")}`}
@@ -338,7 +437,7 @@ export default function SuperAdminPage() {
                         <Key className="w-3.5 h-3.5" /> Password
                       </button>
                       <button
-                        onClick={() => deleteAdmin(admin.id, admin.name)}
+                        onClick={() => deleteAdmin(admin.id, admin.name, admin.roleBeforeAdmin)}
                         className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Remove

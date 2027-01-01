@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Heart, MessageCircle, MessageSquare, Share2, Image, Video, Loader2,
   Send, X, Feather, Film, Radio, MoreHorizontal, Trash2, UserPlus, UserCheck, Users,
-  Search, Sparkles, AtSign,
+  Search, Sparkles, AtSign, Flag,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -64,10 +64,11 @@ function Avatar({ name, avatarUrl, role, size = "md" }: { name: string; avatarUr
   );
 }
 
-function PostCard({ post, currentUserId, onLike, onDelete, onComment, onFollow, onMessage }: {
+function PostCard({ post, currentUserId, onLike, onDelete, onReport, onComment, onFollow, onMessage }: {
   post: Post; currentUserId: number;
   onLike: (id: number) => void;
   onDelete: (id: number) => void;
+  onReport: (id: number) => void;
   onComment: (id: number) => void;
   onFollow: (userId: number) => void;
   onMessage: (userId: number, name: string) => void;
@@ -154,6 +155,11 @@ function PostCard({ post, currentUserId, onLike, onDelete, onComment, onFollow, 
         {!isOwn && (
           <button onClick={() => onMessage(post.userId, post.authorName)} title="Message" className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-accent transition-all">
             <MessageSquare className="w-4 h-4" />
+          </button>
+        )}
+        {!isOwn && (
+          <button onClick={() => onReport(post.id)} title="Report post" className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-red-400 transition-all">
+            <Flag className="w-4 h-4" />
           </button>
         )}
         <button className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-primary transition-all ml-auto">
@@ -444,6 +450,21 @@ export default function SocialisePage() {
     toast({ title: "Post deleted" });
   };
 
+  const handleReport = async (postId: number) => {
+    try {
+      const res = await fetch(`${BASE}/api/social/posts/${postId}/report`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Inappropriate content" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Could not report post");
+      toast({ title: "Post reported", description: "An admin has been notified for review." });
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "Could not report post", description: err.message });
+    }
+  };
+
   const handleFollow = async (userId: number) => {
     const res = await fetch(`${BASE}/api/social/follow/${userId}`, { method: "POST", headers });
     const data = await res.json();
@@ -619,7 +640,7 @@ export default function SocialisePage() {
             <AnimatePresence>
               {posts.map(post => (
                 <PostCard key={post.id} post={post} currentUserId={user?.id ?? 0}
-                  onLike={handleLike} onDelete={handleDelete}
+                  onLike={handleLike} onDelete={handleDelete} onReport={handleReport}
                   onComment={id => setCommentPostId(id)}
                   onFollow={handleFollow} onMessage={handleMessage} />
               ))}

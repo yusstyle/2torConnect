@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, numeric } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, numeric, boolean } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
 import { accountPlanEnum } from "./users";
 import { createInsertSchema } from "drizzle-zod";
@@ -10,6 +10,8 @@ export const studentsTable = pgTable("students", {
   university: text("university"),
   admissionType: text("admission_type"),
   jambScore: integer("jamb_score"),
+  idCardUrl: text("id_card_url"),
+  idReuploadRequested: boolean("id_reupload_requested").notNull().default(false),
   accountPlan: accountPlanEnum("account_plan").notNull().default("free"),
   totalSessions: integer("total_sessions").default(0),
 });

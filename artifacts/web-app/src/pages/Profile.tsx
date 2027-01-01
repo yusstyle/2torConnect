@@ -28,8 +28,10 @@ export default function ProfilePage() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
+  const idFileRef = useRef<HTMLInputElement>(null);
 
   const [uploading, setUploading] = useState(false);
+  const [uploadingId, setUploadingId] = useState(false);
   const [preview, setPreview] = useState<string | null>(user?.avatarUrl ?? null);
 
   const [showBalance, setShowBalance] = useState(true);
@@ -85,6 +87,29 @@ export default function ProfilePage() {
       toast({ variant: "destructive", title: "Failed to upload photo" });
       setPreview(user.avatarUrl ?? null);
     } finally { setUploading(false); }
+  };
+
+  const handleIdCardChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingId(true);
+    try {
+      const formData = new FormData();
+      formData.append("schoolIdCard", file);
+      const res = await fetch(`${BASE}/api/auth/id-card`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Upload failed");
+      toast({ title: "ID uploaded", description: "Your ID has been sent for review." });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Failed to upload ID", description: e.message });
+    } finally {
+      setUploadingId(false);
+      e.target.value = "";
+    }
   };
 
   const handleSaveUsername = async () => {
@@ -250,6 +275,26 @@ export default function ProfilePage() {
             </span>
           </div>
         </div>
+
+        {(user.role === "student" || user.role === "tutor") && (
+          <div className="glass-panel rounded-3xl p-5 border border-white/10 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-white font-bold flex items-center gap-2"><FileText className="w-4 h-4 text-accent" /> School ID card</h2>
+                <p className="text-xs text-muted-foreground mt-1">Upload a clear image or PDF. Use this if an admin asks you to provide your ID again.</p>
+              </div>
+              <button
+                onClick={() => idFileRef.current?.click()}
+                disabled={uploadingId}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-accent/15 hover:bg-accent/25 text-accent font-semibold text-sm disabled:opacity-50"
+              >
+                {uploadingId ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+                {uploadingId ? "Uploading..." : "Upload ID"}
+              </button>
+              <input ref={idFileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" onChange={handleIdCardChange} className="hidden" />
+            </div>
+          </div>
+        )}
 
         {/* ── 2. Total Balance Card (OPay 'Me' Total Balance) ── */}
         <div className="glass-panel rounded-3xl p-5 border border-white/10 shadow-sm flex items-center justify-between">

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { usersTable, studentsTable, tutorsTable, investorsTable } from "@workspace/db";
+import { usersTable, studentsTable, tutorsTable, investorsTable, notificationsTable } from "@workspace/db";
 import { eq, ilike, or, count, and } from "drizzle-orm";
 import { UpdateUserBody } from "@workspace/api-zod";
 import { requireAuth, requireAdmin } from "../lib/auth-middleware";
@@ -48,7 +48,7 @@ router.get("/", requireAdmin, async (req, res) => {
         const s = studentMap.get(u.id);
         const t = tutorMap.get(u.id);
         const inv = investorMap.get(u.id);
-        const documentUrl = t?.schoolIdUrl ?? inv?.idCardUrl ?? null;
+        const documentUrl = s?.idCardUrl ?? t?.schoolIdUrl ?? inv?.idCardUrl ?? null;
         return {
           id: u.id, name: u.name, email: u.email, role: u.role, phone: u.phone, status: u.status,
           avatarUrl: u.avatarUrl ?? null, createdAt: u.createdAt, lastLogin: u.lastLogin,
@@ -59,6 +59,7 @@ router.get("/", requireAdmin, async (req, res) => {
           aboutYou: t?.aboutYou ?? null,
           isVerified: t?.isVerified ?? inv?.isVerified ?? null,
           documentUrl,
+          idReuploadRequested: s?.idReuploadRequested ?? t?.idReuploadRequested ?? false,
         };
       }),
       total: Number(total),
@@ -203,6 +204,72 @@ router.patch("/:id/verify", requireAdmin, async (req, res) => {
   } catch (err) {
     req.log.error({ err }, "verify user error");
     res.status(500).json({ error: "Failed to update verification status" });
+  }
+});
+
+router.post("/:id/request-id-reupload", requireAdmin, async (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId < 1) {
+      res.status(400).json({ error: "Invalid user ID" });
+      return;
+    }
+
+    const [user] = await db.select({
+      id: usersTable.id,
+      role: usersTable.role,
+    }).from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+    if (user.role !== "student" && user.role !== "tutor") {
+      res.status(400).json({ error: "ID re-upload requests are only available for students and tutors" });
+      return;
+    }
+
+    const requestResult = await db.transaction(async (tx) => {
+      if (user.role === "student") {
+        const [updated] = await tx.update(studentsTable)
+          .set({ idReuploadRequested: true })
+          .where(and(eq(studentsTable.userId, userId), eq(studentsTable.idReuploadRequested, false)))
+          .returning({ userId: studentsTable.userId });
+        if (!updated) {
+          const [profile] = await tx.select({ userId: studentsTable.userId })
+            .from(studentsTable).where(eq(studentsTable.userId, userId)).limit(1);
+          return !profile ? "missing" : "pending";
+        }
+      } else {
+        const [updated] = await tx.update(tutorsTable)
+          .set({ idReuploadRequested: true, isVerified: false })
+          .where(and(eq(tutorsTable.userId, userId), eq(tutorsTable.idReuploadRequested, false)))
+          .returning({ userId: tutorsTable.userId });
+        if (!updated) {
+          const [profile] = await tx.select({ userId: tutorsTable.userId })
+            .from(tutorsTable).where(eq(tutorsTable.userId, userId)).limit(1);
+          return !profile ? "missing" : "pending";
+        }
+      }
+
+      await tx.insert(notificationsTable).values({
+        userId,
+        type: "id_reupload_requested",
+        title: "Please upload your ID again",
+        message: "An admin needs you to upload a clear, current school ID card. Open your profile to upload it.",
+        link: "/profile",
+      });
+      return "requested";
+    });
+
+    if (requestResult === "missing") {
+      res.status(404).json({ error: `${user.role === "student" ? "Student" : "Tutor"} profile not found` });
+      return;
+    }
+    if (requestResult === "pending") {
+      res.status(409).json({ error: "An ID re-upload request is already pending" });
+      return;
+    }
+    res.json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "request ID re-upload error");
+    res.status(500).json({ error: "Failed to request ID re-upload" });
   }
 });
 

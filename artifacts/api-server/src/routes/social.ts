@@ -2,8 +2,8 @@ import { Router, type IRouter } from "express";
 import { requireAuth } from "../lib/auth-middleware";
 import { db } from "@workspace/db";
 import {
-  socialPostsTable, socialLikesTable, socialCommentsTable,
-  socialFollowsTable, usersTable, tutorsTable, investorsTable
+  socialPostsTable, socialLikesTable, socialCommentsTable, socialPostReportsTable,
+  socialFollowsTable, usersTable, tutorsTable, investorsTable, notificationsTable
 } from "@workspace/db";
 import { eq, desc, and, sql, count, or, ilike, inArray } from "drizzle-orm";
 import multer from "multer";
@@ -11,6 +11,7 @@ import path from "path";
 import fs from "fs";
 import { persistUpload } from "../lib/cloudinary";
 import crypto from "crypto";
+import { requireAdmin } from "../lib/auth-middleware";
 
 // --- Storage strategy ---
 //
@@ -284,6 +285,141 @@ router.delete("/posts/:id", authMiddleware, async (req: any, res) => {
     await db.delete(socialPostsTable).where(eq(socialPostsTable.id, id));
     res.json({ success: true });
   } catch (err) {
+    res.status(500).json({ error: "Failed to delete post" });
+  }
+});
+
+router.post("/posts/:id/report", authMiddleware, async (req: any, res) => {
+  try {
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId) || postId < 1) {
+      res.status(400).json({ error: "Invalid post ID" });
+      return;
+    }
+    const [post] = await db.select({
+      id: socialPostsTable.id,
+      userId: socialPostsTable.userId,
+    }).from(socialPostsTable).where(eq(socialPostsTable.id, postId)).limit(1);
+    if (!post) { res.status(404).json({ error: "Post not found" }); return; }
+    if (post.userId === req.authUser.id) {
+      res.status(400).json({ error: "You cannot report your own post" });
+      return;
+    }
+
+    const [existingReport] = await db.select({ id: socialPostReportsTable.id })
+      .from(socialPostReportsTable)
+      .where(and(
+        eq(socialPostReportsTable.postId, postId),
+        eq(socialPostReportsTable.reporterId, req.authUser.id),
+      ))
+      .limit(1);
+    if (existingReport) {
+      res.status(409).json({ error: "You have already reported this post" });
+      return;
+    }
+
+    const reason = typeof req.body.reason === "string" && req.body.reason.trim()
+      ? req.body.reason.trim().slice(0, 500)
+      : "Inappropriate content";
+    await db.transaction(async (tx) => {
+      await tx.insert(socialPostReportsTable).values({
+        postId,
+        reporterId: req.authUser.id,
+        reason,
+      });
+
+      const admins = await tx.select({ id: usersTable.id })
+        .from(usersTable)
+        .where(and(eq(usersTable.role, "admin"), eq(usersTable.status, "active")));
+      if (admins.length > 0) {
+        await tx.insert(notificationsTable).values(admins.map(admin => ({
+          userId: admin.id,
+          type: "feed_post_report",
+          title: "ConnectFeed post reported",
+          message: "A ConnectFeed post was reported and is waiting for review.",
+          link: "/admin/users#feed-reports",
+        })));
+      }
+    });
+
+    res.status(201).json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "report post error");
+    res.status(500).json({ error: "Failed to report post" });
+  }
+});
+
+router.get("/admin/reports", requireAdmin, async (req: any, res) => {
+  try {
+    const reports = await db.select().from(socialPostReportsTable)
+      .where(eq(socialPostReportsTable.status, "pending"))
+      .orderBy(desc(socialPostReportsTable.createdAt))
+      .limit(100);
+    const results = await Promise.all(reports.map(async report => {
+      const [post] = await db.select().from(socialPostsTable)
+        .where(eq(socialPostsTable.id, report.postId)).limit(1);
+      if (!post) return null;
+      const [author] = await db.select({ name: usersTable.name, email: usersTable.email })
+        .from(usersTable).where(eq(usersTable.id, post.userId)).limit(1);
+      const [reporter] = await db.select({ name: usersTable.name, email: usersTable.email })
+        .from(usersTable).where(eq(usersTable.id, report.reporterId)).limit(1);
+      return {
+        id: report.id,
+        postId: report.postId,
+        content: post.content,
+        mediaUrl: post.mediaUrl,
+        mediaType: post.mediaType,
+        postType: post.type,
+        createdAt: report.createdAt,
+        reason: report.reason,
+        authorName: author?.name ?? "Unknown",
+        authorEmail: author?.email ?? "",
+        reporterName: reporter?.name ?? "Unknown",
+      };
+    }));
+    res.json({ reports: results.filter(Boolean) });
+  } catch (err) {
+    req.log.error({ err }, "load post reports error");
+    res.status(500).json({ error: "Failed to load reported posts" });
+  }
+});
+
+router.patch("/admin/reports/:id/dismiss", requireAdmin, async (req: any, res) => {
+  try {
+    const reportId = Number(req.params.id);
+    if (!Number.isInteger(reportId) || reportId < 1) {
+      res.status(400).json({ error: "Invalid report ID" });
+      return;
+    }
+    const [report] = await db.update(socialPostReportsTable)
+      .set({ status: "dismissed" })
+      .where(and(
+        eq(socialPostReportsTable.id, reportId),
+        eq(socialPostReportsTable.status, "pending"),
+      ))
+      .returning({ id: socialPostReportsTable.id });
+    if (!report) { res.status(404).json({ error: "Pending report not found" }); return; }
+    res.json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "dismiss post report error");
+    res.status(500).json({ error: "Failed to dismiss report" });
+  }
+});
+
+router.delete("/admin/posts/:id", requireAdmin, async (req: any, res) => {
+  try {
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId) || postId < 1) {
+      res.status(400).json({ error: "Invalid post ID" });
+      return;
+    }
+    const [post] = await db.delete(socialPostsTable)
+      .where(eq(socialPostsTable.id, postId))
+      .returning({ id: socialPostsTable.id });
+    if (!post) { res.status(404).json({ error: "Post not found" }); return; }
+    res.json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "admin delete post error");
     res.status(500).json({ error: "Failed to delete post" });
   }
 });

@@ -80,6 +80,49 @@ router.post("/avatar", authMiddleware, (req: any, res) => {
   });
 });
 
+router.post("/id-card", authMiddleware, (req: any, res) => {
+  uploadSchoolId(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      res.status(400).json({ error: "File upload failed", message: uploadErr.message });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: "No file provided" });
+      return;
+    }
+    if (!["student", "tutor"].includes(req.authUser?.role)) {
+      res.status(403).json({ error: "Only students and tutors can upload a school ID" });
+      return;
+    }
+
+    try {
+      const userId = req.authUser.id;
+      const ext = path.extname(req.file.originalname) || ".jpg";
+      const filename = `school-id-${userId}-${Date.now()}${ext}`;
+      const { url } = await persistUpload(req.file.buffer, "ids", filename);
+
+      if (req.authUser.role === "student") {
+        const [student] = await db.update(studentsTable)
+          .set({ idCardUrl: url, idReuploadRequested: false })
+          .where(eq(studentsTable.userId, userId))
+          .returning({ userId: studentsTable.userId });
+        if (!student) { res.status(404).json({ error: "Student profile not found" }); return; }
+      } else {
+        const [tutor] = await db.update(tutorsTable)
+          .set({ schoolIdUrl: url, idReuploadRequested: false, isVerified: false })
+          .where(eq(tutorsTable.userId, userId))
+          .returning({ userId: tutorsTable.userId });
+        if (!tutor) { res.status(404).json({ error: "Tutor profile not found" }); return; }
+      }
+
+      res.json({ success: true, documentUrl: url });
+    } catch (err) {
+      req.log.error({ err }, "school ID re-upload error");
+      res.status(500).json({ error: "Failed to save school ID" });
+    }
+  });
+});
+
 const uploadSchoolId = multer({
   storage: multer.memoryStorage(),
   // Raised from 10MB: modern phone camera photos routinely exceed 10MB,

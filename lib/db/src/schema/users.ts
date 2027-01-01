@@ -12,6 +12,7 @@ export const usersTable = pgTable("users", {
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   role: roleEnum("role").notNull(),
+  roleBeforeAdmin: roleEnum("role_before_admin"),
   phone: text("phone"),
   status: statusEnum("status").notNull().default("pending"),
   avatarUrl: text("avatar_url"),

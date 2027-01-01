@@ -80,4 +80,22 @@ CREATE TABLE IF NOT EXISTS session_guest_participants (
   joined_at TIMESTAMP DEFAULT NOW() NOT NULL
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role_before_admin role;
+
+ALTER TABLE students ADD COLUMN IF NOT EXISTS id_card_url TEXT;
+
+ALTER TABLE students ADD COLUMN IF NOT EXISTS id_reupload_requested BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE tutors ADD COLUMN IF NOT EXISTS id_reupload_requested BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS social_post_reports (
+  id SERIAL PRIMARY KEY,
+  post_id INTEGER NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,
+  reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+  CONSTRAINT social_post_reports_post_reporter_unique UNIQUE (post_id, reporter_id)
+);
+
 SELECT 1;

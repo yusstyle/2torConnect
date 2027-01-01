@@ -4,7 +4,8 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import { format } from "date-fns";
 import {
   Search, Loader2, CheckCircle, XCircle, Clock, FileImage, X, Eye, BadgeCheck,
-  Mail, Send, Paperclip, GraduationCap, Users as UsersIcon, Briefcase, Bell, AlertTriangle, ShieldCheck, Check
+  Mail, Send, Paperclip, GraduationCap, Users as UsersIcon, Briefcase, Bell, AlertTriangle,
+  ShieldCheck, Check, Flag, Trash2, RotateCcw,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuthStore } from "@/lib/auth";
@@ -33,6 +34,20 @@ interface DocUser {
   documentUrl: string | null;
 }
 
+interface ReportedPost {
+  id: number;
+  postId: number;
+  content: string | null;
+  mediaUrl: string | null;
+  mediaType: string | null;
+  postType: string;
+  createdAt: string;
+  reason: string;
+  authorName: string;
+  authorEmail: string;
+  reporterName: string;
+}
+
 interface RecipientStats {
   activeStudents: number;
   activeTutors: number;
@@ -58,6 +73,10 @@ export default function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState("");
   const [page, setPage] = useState(1);
   const [docUser, setDocUser] = useState<DocUser | null>(null);
+  const [reportedPosts, setReportedPosts] = useState<ReportedPost[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(true);
+  const [reportActionId, setReportActionId] = useState<number | null>(null);
+  const [idRequestingId, setIdRequestingId] = useState<number | null>(null);
 
   // Messaging & broadcast state
   const [composeTarget, setComposeTarget] = useState<
@@ -130,10 +149,70 @@ export default function AdminUsersPage() {
     }
   };
 
+  const fetchReportedPosts = async () => {
+    if (!token) return;
+    setReportsLoading(true);
+    try {
+      const res = await fetch(`${BASE}/api/social/admin/reports`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Could not load reports");
+      setReportedPosts(data.reports ?? []);
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Could not load ConnectFeed reports", description: e.message });
+    } finally {
+      setReportsLoading(false);
+    }
+  };
+
+  const handleReportedPost = async (report: ReportedPost, action: "dismiss" | "delete") => {
+    setReportActionId(report.id);
+    try {
+      const endpoint = action === "delete"
+        ? `${BASE}/api/social/admin/posts/${report.postId}`
+        : `${BASE}/api/social/admin/reports/${report.id}/dismiss`;
+      const res = await fetch(endpoint, {
+        method: action === "delete" ? "DELETE" : "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Could not update report");
+      toast({ title: action === "delete" ? "Post removed from ConnectFeed" : "Report dismissed" });
+      await fetchReportedPosts();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Could not process report", description: e.message });
+    } finally {
+      setReportActionId(null);
+    }
+  };
+
+  const requestIdReupload = async (id: number) => {
+    setIdRequestingId(id);
+    try {
+      const res = await fetch(`${BASE}/api/users/${id}/request-id-reupload`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Could not request ID re-upload");
+      toast({ title: "ID re-upload requested", description: "The user was notified in the app." });
+      refetch();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Could not request ID re-upload", description: e.message });
+    } finally {
+      setIdRequestingId(null);
+    }
+  };
+
   useEffect(() => {
     fetchQueueStatus();
     const interval = setInterval(fetchQueueStatus, 30000);
     return () => clearInterval(interval);
+  }, [token]);
+
+  useEffect(() => {
+    fetchReportedPosts();
   }, [token]);
 
   useEffect(() => {
@@ -276,6 +355,48 @@ export default function AdminUsersPage() {
   return (
     <DashboardLayout role="admin" title="User Management">
       <div className="space-y-4">
+        <section id="feed-reports" className="glass-panel rounded-2xl overflow-hidden border border-red-500/20">
+          <div className="p-4 border-b border-white/5 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-white font-bold flex items-center gap-2"><Flag className="w-4 h-4 text-red-400" /> ConnectFeed reports</h2>
+              <p className="text-xs text-muted-foreground mt-1">Review posts reported by users. Active admins receive an in-app alert for each report.</p>
+            </div>
+            <button onClick={fetchReportedPosts} className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-white">Refresh</button>
+          </div>
+          {reportsLoading ? (
+            <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-accent" /></div>
+          ) : reportedPosts.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-6">No pending reports.</p>
+          ) : (
+            <div className="divide-y divide-white/5">
+              {reportedPosts.map(report => (
+                <div key={report.id} className="p-4 flex flex-col gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm text-white whitespace-pre-wrap">{report.content || `[${report.postType} with media]`}</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        By {report.authorName} ({report.authorEmail}) · Reported by {report.reporterName} · {format(new Date(report.createdAt), "MMM d, yyyy")}
+                      </p>
+                      <p className="text-xs text-red-300 mt-1">Reason: {report.reason}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button disabled={reportActionId === report.id} onClick={() => handleReportedPost(report, "dismiss")}
+                        className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-white disabled:opacity-50">Dismiss</button>
+                      <button disabled={reportActionId === report.id} onClick={() => handleReportedPost(report, "delete")}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-xs text-red-300 disabled:opacity-50">
+                        {reportActionId === report.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />} Remove post
+                      </button>
+                    </div>
+                  </div>
+                  {report.mediaUrl && (report.mediaType?.startsWith("video") || report.postType === "video" || report.postType === "reel"
+                    ? <video src={report.mediaUrl} controls className="max-h-64 rounded-xl" />
+                    : <img src={report.mediaUrl} alt="Reported post media" className="max-h-64 rounded-xl object-contain" />)}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* Automated Email Queue Progress Banner */}
         {queueStatus && queueStatus.pending > 0 && (
           <div className="glass-panel p-4 rounded-2xl border border-accent/40 bg-gradient-to-r from-accent/15 via-background to-blue-950/30">
@@ -419,6 +540,17 @@ export default function AdminUsersPage() {
                           onClick={() => setDocUser({ id: user.id, name: user.name, role: user.role, documentUrl: user.documentUrl })}
                           className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 text-xs font-medium transition-colors">
                           <Eye className="w-3.5 h-3.5" /> View ID
+                        </button>
+                      )}
+                      {(user.role === "student" || user.role === "tutor") && (
+                        <button
+                          onClick={() => requestIdReupload(user.id)}
+                          disabled={idRequestingId === user.id || user.idReuploadRequested}
+                          className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${
+                            user.idReuploadRequested ? "bg-yellow-500/10 text-yellow-300" : "bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+                          }`}>
+                          {idRequestingId === user.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                          {user.idReuploadRequested ? "ID requested" : "Request ID"}
                         </button>
                       )}
                       <button

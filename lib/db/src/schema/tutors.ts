@@ -18,6 +18,7 @@ export const tutorsTable = pgTable("tutors", {
   isVerified: boolean("is_verified").default(false),
   cgpa: numeric("cgpa", { precision: 3, scale: 2 }),
   schoolIdUrl: text("school_id_url"),
+  idReuploadRequested: boolean("id_reupload_requested").notNull().default(false),
   applicationDate: timestamp("application_date").defaultNow().notNull(),
 });
 

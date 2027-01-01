@@ -22,6 +22,10 @@ async function migrate() {
     { name: "session_participants table", q: `CREATE TABLE IF NOT EXISTS session_participants (id SERIAL PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'accepted', joined_at TIMESTAMP DEFAULT NOW() NOT NULL)` },
     { name: "session_participants status column", q: `ALTER TABLE session_participants ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'accepted'` },
     { name: "session_guest_participants table", q: `CREATE TABLE IF NOT EXISTS session_guest_participants (id SERIAL PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, display_name TEXT NOT NULL, access_token_hash TEXT NOT NULL UNIQUE, joined_at TIMESTAMP DEFAULT NOW() NOT NULL)` },
+    { name: "users role before admin column", q: `ALTER TABLE users ADD COLUMN IF NOT EXISTS role_before_admin role` },
+    { name: "student ID re-upload fields", q: `ALTER TABLE students ADD COLUMN IF NOT EXISTS id_card_url TEXT; ALTER TABLE students ADD COLUMN IF NOT EXISTS id_reupload_requested BOOLEAN NOT NULL DEFAULT false` },
+    { name: "tutor ID re-upload request field", q: `ALTER TABLE tutors ADD COLUMN IF NOT EXISTS id_reupload_requested BOOLEAN NOT NULL DEFAULT false` },
+    { name: "social post reports table", q: `CREATE TABLE IF NOT EXISTS social_post_reports (id SERIAL PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE, reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMP DEFAULT NOW() NOT NULL, CONSTRAINT social_post_reports_post_reporter_unique UNIQUE (post_id, reporter_id))` },
     { name: "groups table alias (session_participants already covers groups)", q: `SELECT 1` },
   ];
 
@@ -39,16 +43,21 @@ async function migrate() {
     return;
   }
 
+  const failedSteps: string[] = [];
   for (const step of steps) {
     try {
       await pool.query(step.q);
       console.log(`✓ ${step.name}`);
     } catch (e: any) {
       console.log(`~ ${step.name}: ${e.message.slice(0, 100)}`);
+      failedSteps.push(step.name);
     }
   }
-  console.log("Migration complete");
   await pool.end();
+  if (failedSteps.length > 0) {
+    throw new Error(`Migration failed for: ${failedSteps.join(", ")}`);
+  }
+  console.log("Migration complete");
 }
 
 migrate();
