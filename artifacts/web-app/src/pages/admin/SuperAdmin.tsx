@@ -22,25 +22,17 @@ interface Admin {
   lastLogin?: string;
 }
 
-interface EligibleUser {
-  id: number;
-  name: string;
-  email: string;
-  role: string;
-}
-
 export default function SuperAdminPage() {
   const { user, token, logout } = useAuthStore();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
 
   const [admins, setAdmins] = useState<Admin[]>([]);
-  const [eligibleUsers, setEligibleUsers] = useState<EligibleUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showAssignForm, setShowAssignForm] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState("");
+  const [assignmentEmail, setAssignmentEmail] = useState("");
   const [assigning, setAssigning] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -57,7 +49,6 @@ export default function SuperAdminPage() {
       return;
     }
     loadAdmins();
-    loadEligibleUsers();
   }, [user]);
 
   const authHeaders = () => ({
@@ -79,26 +70,15 @@ export default function SuperAdminPage() {
     }
   };
 
-  const loadEligibleUsers = async () => {
-    try {
-      const res = await fetch(`${getApiUrl()}/superadmin/eligible-users`, { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed");
-      const data = await res.json();
-      setEligibleUsers(data.users);
-    } catch {
-      toast({ variant: "destructive", title: "Could not load eligible users" });
-    }
-  };
-
   const assignAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedUserId) return;
+    if (!assignmentEmail.trim()) return;
     setAssigning(true);
     try {
       const res = await fetch(`${getApiUrl()}/superadmin/admins`, {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ userId: Number(selectedUserId) }),
+        body: JSON.stringify({ email: assignmentEmail.trim() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed");
@@ -106,10 +86,9 @@ export default function SuperAdminPage() {
         title: "Admin access assigned",
         description: `${data.admin.name} must sign out and back in to access the Admin Dashboard.`,
       });
-      setSelectedUserId("");
+      setAssignmentEmail("");
       setShowAssignForm(false);
       loadAdmins();
-      loadEligibleUsers();
     } catch (e: any) {
       toast({ variant: "destructive", title: "Failed to assign admin", description: e.message });
     } finally {
@@ -262,7 +241,7 @@ export default function SuperAdminPage() {
               className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-sm transition-all"
             >
               <UserCheck className="w-4 h-4" />
-              {showAssignForm ? "Cancel" : "Assign Existing User"}
+              {showAssignForm ? "Cancel" : "Assign Admin by Email"}
             </button>
             <button
               onClick={() => setShowForm(v => !v)}
@@ -277,35 +256,30 @@ export default function SuperAdminPage() {
         {showAssignForm && (
           <form onSubmit={assignAdmin} className="glass-panel rounded-2xl p-6 space-y-4 border border-accent/30">
             <h3 className="text-white font-bold flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-accent" /> Assign an Existing Account
+              <UserCheck className="w-5 h-5 text-accent" /> Assign Admin by Email
             </h3>
             <p className="text-muted-foreground text-sm">
-              Select an active student, tutor, or investor account. Their account becomes an admin account with full regular-dashboard access; removing admin access later restores their previous role. They keep the same account and password.
+              Enter the email address of an active student, tutor, or investor account. Their existing account gets full regular-dashboard access; removing admin access later restores their previous role.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
-              <select
-                value={selectedUserId}
-                onChange={e => setSelectedUserId(e.target.value)}
+              <input
+                type="email"
+                value={assignmentEmail}
+                onChange={e => setAssignmentEmail(e.target.value)}
                 required
+                autoComplete="email"
+                placeholder="person@example.com"
                 className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-              >
-                <option value="">Choose an active account...</option>
-                {eligibleUsers.map(candidate => (
-                  <option key={candidate.id} value={candidate.id}>
-                    {candidate.name} · {candidate.email} · {candidate.role}
-                  </option>
-                ))}
-              </select>
+              />
               <button
                 type="submit"
-                disabled={assigning || !selectedUserId}
+                disabled={assigning || !assignmentEmail.trim()}
                 className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-bold text-sm disabled:opacity-50"
               >
                 {assigning ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
                 Assign Admin
               </button>
             </div>
-            {eligibleUsers.length === 0 && <p className="text-xs text-muted-foreground">No active non-admin accounts are available.</p>}
           </form>
         )}
 

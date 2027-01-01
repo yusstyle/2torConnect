@@ -7,21 +7,6 @@ import { requireSuperAdmin, SUPER_ADMIN_EMAIL } from "../lib/auth-middleware";
 
 const router: IRouter = Router();
 
-router.get("/eligible-users", requireSuperAdmin, async (_req, res) => {
-  try {
-    const users = await db
-      .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email, role: usersTable.role })
-      .from(usersTable)
-      .where(and(
-        inArray(usersTable.role, ["student", "tutor", "investor"]),
-        eq(usersTable.status, "active"),
-      ));
-    res.json({ users: users.filter(u => u.email !== SUPER_ADMIN_EMAIL && u.email !== "yusstyle13@gmail.com") });
-  } catch {
-    res.status(500).json({ error: "Failed to list eligible users" });
-  }
-});
-
 router.get("/admins", requireSuperAdmin, async (req, res) => {
   try {
     const admins = await db
@@ -37,18 +22,34 @@ router.get("/admins", requireSuperAdmin, async (req, res) => {
 
 router.post("/admins", requireSuperAdmin, async (req, res) => {
   try {
-    if (req.body.userId !== undefined) {
-      const userId = Number(req.body.userId);
-      if (!Number.isInteger(userId) || userId < 1) {
-        res.status(400).json({ error: "A valid userId is required" });
-        return;
+    const isAssignment = req.body.userId !== undefined || (
+      typeof req.body.email === "string" &&
+      req.body.name === undefined &&
+      req.body.password === undefined
+    );
+    if (isAssignment) {
+      let existing: typeof usersTable.$inferSelect | undefined;
+      if (req.body.userId !== undefined) {
+        const userId = Number(req.body.userId);
+        if (!Number.isInteger(userId) || userId < 1) {
+          res.status(400).json({ error: "A valid userId is required" });
+          return;
+        }
+        [existing] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+      } else {
+        const email = req.body.email.trim().toLowerCase();
+        if (!email || !email.includes("@")) {
+          res.status(400).json({ error: "A valid email is required" });
+          return;
+        }
+        [existing] = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
       }
-      const [existing] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+
       if (!existing || !["student", "tutor", "investor"].includes(existing.role) || existing.status !== "active") {
-        res.status(400).json({ error: "Only active student, tutor, or investor accounts can be assigned as admins" });
+        res.status(400).json({ error: "No active student, tutor, or investor account found for that email" });
         return;
       }
-      if (existing.email === SUPER_ADMIN_EMAIL || existing.email === "yusstyle13@gmail.com") {
+      if ([SUPER_ADMIN_EMAIL, "yusstyle13@gmail.com"].includes(existing.email.toLowerCase())) {
         res.status(400).json({ error: "Cannot assign a protected super admin account" });
         return;
       }
@@ -56,7 +57,7 @@ router.post("/admins", requireSuperAdmin, async (req, res) => {
         const [updatedUser] = await tx.update(usersTable)
           .set({ role: "admin", roleBeforeAdmin: existing.role })
           .where(and(
-            eq(usersTable.id, userId),
+            eq(usersTable.id, existing.id),
             inArray(usersTable.role, ["student", "tutor", "investor"]),
             eq(usersTable.status, "active"),
           ))
