@@ -7,7 +7,7 @@ import { ADMIN_PERMISSION_OPTIONS } from "@/lib/admin-permissions";
 import {
   Shield, UserPlus, Trash2, Loader2, RefreshCw,
   Eye, EyeOff, CheckCircle, XCircle, Key, LogOut,
-  Users, Mail, Lock, User, BadgeCheck, UserCheck, LayoutDashboard
+  Users, Mail, Lock, User, BadgeCheck, UserCheck, LayoutDashboard, Clock
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -22,6 +22,16 @@ interface Admin {
   adminPermissions?: string[] | null;
   createdAt: string;
   lastLogin?: string;
+}
+
+interface AdminActivity {
+  id: number;
+  severity: string;
+  ipAddress: string;
+  userAgent: string;
+  email: string | null;
+  details: string | null;
+  createdAt: string;
 }
 
 function PermissionPicker({
@@ -89,6 +99,10 @@ export default function SuperAdminPage() {
 
   const [admins, setAdmins] = useState<Admin[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activity, setActivity] = useState<AdminActivity[]>([]);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityTotal, setActivityTotal] = useState(0);
   const [creating, setCreating] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showAssignForm, setShowAssignForm] = useState(false);
@@ -114,6 +128,7 @@ export default function SuperAdminPage() {
       return;
     }
     loadAdmins();
+    loadActivity(1);
   }, [user]);
 
   const authHeaders = () => ({
@@ -132,6 +147,24 @@ export default function SuperAdminPage() {
       toast({ variant: "destructive", title: "Could not load admins" });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadActivity = async (page = activityPage) => {
+    setActivityLoading(true);
+    try {
+      const res = await fetch(`${getApiUrl()}/superadmin/activity?page=${page}&limit=50`, {
+        headers: authHeaders(),
+      });
+      if (!res.ok) throw new Error("Could not load admin activity");
+      const data = await res.json();
+      setActivity(data.activity);
+      setActivityTotal(data.total);
+      setActivityPage(page);
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Could not load admin activity", description: e.message });
+    } finally {
+      setActivityLoading(false);
     }
   };
 
@@ -579,6 +612,75 @@ export default function SuperAdminPage() {
             </div>
           )}
         </div>
+
+        <section className="glass-panel rounded-2xl overflow-hidden">
+          <div className="p-5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-white font-bold flex items-center gap-2">
+                <Clock className="w-4 h-4 text-accent" /> Admin Activity
+              </h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                Admin API requests and sign-ins, with response status when available. Request bodies and query values are omitted.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">{activityTotal} events</span>
+              <button
+                onClick={() => loadActivity()}
+                disabled={activityLoading}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-white text-xs disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${activityLoading ? "animate-spin" : ""}`} />
+                Refresh
+              </button>
+            </div>
+          </div>
+          {activityLoading ? (
+            <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-accent" /></div>
+          ) : activity.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-8">No admin activity recorded yet.</p>
+          ) : (
+            <>
+              <div className="divide-y divide-white/5">
+                {activity.map((entry) => (
+                  <div key={entry.id} className="p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm text-white font-medium">{entry.email ?? "Admin"}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {format(new Date(entry.createdAt), "MMM d, yyyy h:mm:ss a")}
+                      </span>
+                    </div>
+                    <p className="text-sm text-accent mt-1 break-all">{entry.details}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      IP: {entry.ipAddress} · Severity: {entry.severity}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <div className="p-4 border-t border-white/10 flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">
+                  Page {activityPage} of {Math.max(1, Math.ceil(activityTotal / 50))}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => loadActivity(activityPage - 1)}
+                    disabled={activityLoading || activityPage <= 1}
+                    className="px-3 py-1.5 rounded-lg bg-white/5 text-xs text-white disabled:opacity-40"
+                  >
+                    Newer
+                  </button>
+                  <button
+                    onClick={() => loadActivity(activityPage + 1)}
+                    disabled={activityLoading || activityPage * 50 >= activityTotal}
+                    className="px-3 py-1.5 rounded-lg bg-white/5 text-xs text-white disabled:opacity-40"
+                  >
+                    Older
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
 
         {/* Note about regular admin dashboard */}
         <div className="glass-panel rounded-2xl p-5 border border-accent/20">

@@ -379,6 +379,16 @@ router.post("/login", authRateLimiter, async (req, res) => {
       email: normalizedEmail,
       details: `User ${user.name} (${user.role}) logged in successfully`,
     });
+    if (user.role === "admin") {
+      await logSecurityEvent({
+        eventType: "admin_action",
+        severity: "info",
+        ipAddress,
+        userAgent,
+        email: normalizedEmail,
+        details: `Admin #${user.id}: authenticated login`,
+      });
+    }
 
     await db.update(usersTable).set({ lastLogin: new Date() }).where(eq(usersTable.id, user.id));
     const token = signToken({ id: user.id, role: user.role, email: user.email });

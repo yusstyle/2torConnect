@@ -168,6 +168,7 @@ router.get("/security-logs", requireAdminPermission("dashboard_security"), async
     const result = await db.execute(sql`
       SELECT id, event_type as "eventType", severity, ip_address as "ipAddress", user_agent as "userAgent", email, details, created_at as "createdAt"
       FROM security_audit_logs
+      WHERE event_type <> 'admin_action'
       ORDER BY created_at DESC
       LIMIT 100
     `);

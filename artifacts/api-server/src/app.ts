@@ -10,6 +10,7 @@ import { eq, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { optionalAuth, requireAuth } from "./lib/auth-middleware";
 import { globalApiRateLimiter } from "./lib/rate-limiter";
+import { auditAdminApiRequest } from "./lib/security";
 
 let schemaEnsured = false;
 let schemaPromise: Promise<void> | null = null;
@@ -145,10 +146,13 @@ app.use("/api", globalApiRateLimiter);
 // 6. Global verified auth middleware (HMAC-SHA256 signed JWTs)
 app.use(optionalAuth);
 
-// 7. Core Application Routes
+// 7. Record authenticated admin API activity for Super Admin review.
+app.use("/api", auditAdminApiRequest);
+
+// 8. Core Application Routes
 app.use("/api", router);
 
-// 8. Protected File Storage: Avatars are public, but ID cards require authentication
+// 9. Protected File Storage: Avatars are public, but ID cards require authentication
 const uploadDir = path.join(process.cwd(), "uploads");
 const avatarDir = path.join(uploadDir, "avatars");
 const schoolIdDir = path.join(uploadDir, "school-ids");

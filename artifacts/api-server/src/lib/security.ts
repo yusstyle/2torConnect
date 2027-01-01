@@ -1,6 +1,6 @@
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
-import type { Request } from "express";
+import type { NextFunction, Request, Response } from "express";
 
 export function extractClientMeta(req: Request) {
   const forwarded = req.headers["x-forwarded-for"];
@@ -91,15 +91,62 @@ export async function logSecurityEvent(params: {
   userAgent?: string;
   email?: string;
   details?: string;
-}): Promise<void> {
+}): Promise<number | null> {
   try {
     await initSecurityTable();
-    await db.execute(sql`
+    const result = await db.execute(sql`
       INSERT INTO security_audit_logs (event_type, severity, ip_address, user_agent, email, details)
       VALUES (${params.eventType}, ${params.severity}, ${params.ipAddress || "unknown"}, ${params.userAgent || "unknown"}, ${params.email || null}, ${params.details || null})
+      RETURNING id
     `);
+    return Number(result.rows[0]?.id) || null;
   } catch (err) {
     console.error("Security audit logging error:", err);
+    return null;
   }
+}
+
+async function completeAdminAction(id: number, statusCode: number, details: string): Promise<void> {
+  const severity = statusCode >= 500 ? "critical" : statusCode >= 400 ? "warning" : "info";
+  try {
+    await db.execute(sql`
+      UPDATE security_audit_logs
+      SET severity = ${severity}, details = ${`${details} — HTTP ${statusCode}`}
+      WHERE id = ${id} AND event_type = 'admin_action'
+    `);
+  } catch (err) {
+    console.error("Admin activity status update error:", err);
+  }
+}
+
+export async function auditAdminApiRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const admin = req.user;
+  if (admin?.role !== "admin" || req.method === "OPTIONS") {
+    next();
+    return;
+  }
+
+  const { ipAddress, userAgent } = extractClientMeta(req);
+  const route = (req.originalUrl || req.path).split("?")[0];
+  if (route.endsWith("/superadmin/activity")) {
+    next();
+    return;
+  }
+  const details = `Admin #${admin.id}: ${req.method} ${route}`;
+  const auditId = await logSecurityEvent({
+    eventType: "admin_action",
+    severity: "info",
+    ipAddress,
+    userAgent,
+    email: admin.email,
+    details: `${details} — request received`,
+  });
+
+  if (auditId !== null) {
+    res.once("finish", () => {
+      void completeAdminAction(auditId, res.statusCode, details);
+    });
+  }
+  next();
 }
 

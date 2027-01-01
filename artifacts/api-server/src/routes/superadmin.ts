@@ -2,14 +2,50 @@ import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { usersTable, notificationsTable } from "@workspace/db";
 import { otpCodesTable } from "@workspace/db";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { randomBytes, randomInt } from "crypto";
 import { sendOtpEmail } from "../lib/email";
 import { requireSuperAdmin, SUPER_ADMIN_EMAIL } from "../lib/auth-middleware";
 import { parseAdminPermissions } from "../lib/admin-permissions";
+import { initSecurityTable } from "../lib/security";
 
 const router: IRouter = Router();
+
+router.get("/activity", requireSuperAdmin, async (req, res) => {
+  try {
+    const page = Math.max(1, Math.trunc(Number(req.query.page) || 1));
+    const limit = Math.min(100, Math.max(1, Math.trunc(Number(req.query.limit) || 50)));
+    const offset = (page - 1) * limit;
+    await initSecurityTable();
+
+    const [activityResult, countResult] = await Promise.all([
+      db.execute(sql`
+        SELECT id, severity, ip_address as "ipAddress", user_agent as "userAgent",
+               email, details, created_at as "createdAt"
+        FROM security_audit_logs
+        WHERE event_type = 'admin_action'
+        ORDER BY created_at DESC
+        LIMIT ${limit} OFFSET ${offset}
+      `),
+      db.execute(sql`
+        SELECT COUNT(*) AS total
+        FROM security_audit_logs
+        WHERE event_type = 'admin_action'
+      `),
+    ]);
+
+    res.json({
+      activity: activityResult.rows,
+      total: Number(countResult.rows[0]?.total ?? 0),
+      page,
+      limit,
+    });
+  } catch (err) {
+    req.log.error({ err }, "failed to fetch admin activity");
+    res.status(500).json({ error: "Failed to fetch admin activity" });
+  }
+});
 
 router.get("/admins", requireSuperAdmin, async (req, res) => {
   try {
