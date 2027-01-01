@@ -6,7 +6,7 @@ import { useAuthStore } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
-const SUPER_ADMIN_EMAIL = "admin2-yusstyle@gmail.com";
+const SUPER_ADMIN_EMAILS = new Set(["admin2-yusstyle@gmail.com", "yusstyle13@gmail.com"]);
 
 // The API can fail before it ever reaches Express (e.g. the DB connection
 // throws at boot on Vercel) and return plain text like
@@ -41,7 +41,7 @@ export default function LoginPage() {
   const [resendCooldown, setResendCooldown] = useState(0);
 
   function getRedirectPath(user: any): string {
-    if (user.email === SUPER_ADMIN_EMAIL) return "/superadmin";
+    if (SUPER_ADMIN_EMAILS.has(user.email.toLowerCase())) return "/superadmin";
     if (user.role === "admin") return "/admin/dashboard";
     return `/${user.role}/dashboard`;
   }

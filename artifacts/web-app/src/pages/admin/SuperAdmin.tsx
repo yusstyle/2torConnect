@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 
-const SUPER_ADMIN_EMAIL = "admin2-yusstyle@gmail.com";
+const SUPER_ADMIN_EMAILS = new Set(["admin2-yusstyle@gmail.com", "yusstyle13@gmail.com"]);
 
 interface Admin {
   id: number;
@@ -44,7 +44,7 @@ export default function SuperAdminPage() {
   const [newPassword, setNewPassword] = useState("");
 
   useEffect(() => {
-    if (!user || user.email !== SUPER_ADMIN_EMAIL) {
+    if (!user || !SUPER_ADMIN_EMAILS.has(user.email.toLowerCase())) {
       setLocation("/login");
       return;
     }
@@ -173,7 +173,7 @@ export default function SuperAdminPage() {
 
   const handleLogout = () => { logout(); setLocation("/"); };
 
-  if (!user || user.email !== SUPER_ADMIN_EMAIL) return null;
+  if (!user || !SUPER_ADMIN_EMAILS.has(user.email.toLowerCase())) return null;
 
   return (
     <div className="min-h-screen bg-background">
@@ -213,7 +213,7 @@ export default function SuperAdminPage() {
           <div>
             <p className="text-red-400 font-bold text-sm mb-1">Super Admin Exclusive Area</p>
             <p className="text-muted-foreground text-xs">
-              This dashboard is only accessible by <strong className="text-white">{SUPER_ADMIN_EMAIL}</strong>.
+              This dashboard is only accessible by <strong className="text-white">{Array.from(SUPER_ADMIN_EMAILS).join(" or ")}</strong>.
               Admins you create here can access <code className="text-accent">/admin/dashboard</code> but NOT this page.
             </p>
           </div>
