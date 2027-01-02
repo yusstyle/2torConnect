@@ -12,6 +12,7 @@ import fs from "fs";
 import { persistUpload } from "../lib/cloudinary";
 import crypto from "crypto";
 import { requireAdminPermission } from "../lib/auth-middleware";
+import { requireAdminActionReason } from "../lib/security";
 
 // --- Storage strategy ---
 //
@@ -386,6 +387,7 @@ router.get("/admin/reports", requireAdminPermission("connectfeed_moderation"), a
 
 router.patch("/admin/reports/:id/dismiss", requireAdminPermission("connectfeed_moderation"), async (req: any, res) => {
   try {
+    if (!requireAdminActionReason(req, res)) return;
     const reportId = Number(req.params.id);
     if (!Number.isInteger(reportId) || reportId < 1) {
       res.status(400).json({ error: "Invalid report ID" });
@@ -408,6 +410,7 @@ router.patch("/admin/reports/:id/dismiss", requireAdminPermission("connectfeed_m
 
 router.delete("/admin/posts/:id", requireAdminPermission("connectfeed_moderation"), async (req: any, res) => {
   try {
+    if (!requireAdminActionReason(req, res)) return;
     const postId = Number(req.params.id);
     if (!Number.isInteger(postId) || postId < 1) {
       res.status(400).json({ error: "Invalid post ID" });

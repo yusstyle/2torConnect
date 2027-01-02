@@ -8,7 +8,7 @@ import {
   requireAdminAnyPermission,
   requireAdminPermission,
 } from "../lib/auth-middleware";
-import { initSecurityTable } from "../lib/security";
+import { initSecurityTable, requireAdminActionReason } from "../lib/security";
 import { pushNotification } from "./notifications";
 import { sendWebPushNotification } from "../lib/web-push";
 import { enqueueBroadcast, processEmailQueue, getEmailQueueStatus } from "../lib/email-queue";
@@ -243,6 +243,7 @@ router.post("/send-email", requireAdminPermission("communications"), async (req:
       sendInAppNotification = true,
     } = req.body;
 
+    if (!requireAdminActionReason(req, res)) return;
     if (!subject || !message) {
       res.status(400).json({ error: "Subject and message are required" });
       return;

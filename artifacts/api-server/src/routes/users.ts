@@ -4,6 +4,7 @@ import { usersTable, studentsTable, tutorsTable, investorsTable, notificationsTa
 import { eq, ilike, or, count, and } from "drizzle-orm";
 import { UpdateUserBody } from "@workspace/api-zod";
 import { hasAdminPermission, requireAuth, requireAdminPermission } from "../lib/auth-middleware";
+import { requireAdminActionReason } from "../lib/security";
 
 const router: IRouter = Router();
 
@@ -111,6 +112,7 @@ router.patch("/:id", requireAuth, async (req, res) => {
       res.status(403).json({ error: "Forbidden: User management access required" });
       return;
     }
+    if (!isSelf && req.user?.role === "admin" && !requireAdminActionReason(req, res)) return;
 
     const body = UpdateUserBody.parse(req.body);
     const updateData: any = {};
@@ -149,6 +151,7 @@ router.patch("/:id/username", requireAuth, async (req, res) => {
       res.status(403).json({ error: "Forbidden: Transactions access required" });
       return;
     }
+    if (!isSelf && req.user?.role === "admin" && !requireAdminActionReason(req, res)) return;
 
     const { username } = req.body;
     if (!username?.trim()) { res.status(400).json({ error: "Username is required" }); return; }
@@ -179,6 +182,7 @@ router.patch("/:id/bank-details", requireAuth, async (req, res) => {
       res.status(403).json({ error: "Forbidden: Transactions access required" });
       return;
     }
+    if (!isSelf && req.user?.role === "admin" && !requireAdminActionReason(req, res)) return;
 
     const { bankName, bankAccountNumber, bankAccountName } = req.body;
     if (!bankName?.trim() || !bankAccountNumber?.trim() || !bankAccountName?.trim()) {
@@ -205,6 +209,7 @@ router.patch("/:id/bank-details", requireAuth, async (req, res) => {
 // PATCH /users/:id/verify - Strictly Admin only
 router.patch("/:id/verify", requireAdminPermission("user_management"), async (req, res) => {
   try {
+    if (!requireAdminActionReason(req, res)) return;
     const userId = Number(req.params.id);
     const { isVerified } = req.body;
     const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
@@ -229,6 +234,7 @@ router.patch("/:id/verify", requireAdminPermission("user_management"), async (re
 
 router.post("/:id/request-id-reupload", requireAdminPermission("user_management"), async (req, res) => {
   try {
+    if (!requireAdminActionReason(req, res)) return;
     const userId = Number(req.params.id);
     if (!Number.isInteger(userId) || userId < 1) {
       res.status(400).json({ error: "Invalid user ID" });

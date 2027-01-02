@@ -620,7 +620,7 @@ export default function SuperAdminPage() {
                 <Clock className="w-4 h-4 text-accent" /> Admin Activity
               </h2>
               <p className="text-xs text-muted-foreground mt-1">
-                Admin API requests and sign-ins, with response status when available. Request bodies and query values are omitted.
+                Admin requests and sign-ins are listed. User-related actions show the target account and required reason; message content and query values are not recorded.
               </p>
             </div>
             <div className="flex items-center gap-2">

@@ -106,6 +106,17 @@ export async function logSecurityEvent(params: {
   }
 }
 
+export function getAdminActionReason(req: Request): string | null {
+  const reason = req.get("x-admin-action-reason")?.replace(/\s+/g, " ").trim();
+  return reason && reason.length <= 500 ? reason : null;
+}
+
+export function requireAdminActionReason(req: Request, res: Response): boolean {
+  if (getAdminActionReason(req)) return true;
+  res.status(400).json({ error: "A reason is required for this user-related action (maximum 500 characters)" });
+  return false;
+}
+
 async function completeAdminAction(id: number, statusCode: number, details: string): Promise<void> {
   const severity = statusCode >= 500 ? "critical" : statusCode >= 400 ? "warning" : "info";
   try {
@@ -132,7 +143,66 @@ export async function auditAdminApiRequest(req: Request, res: Response, next: Ne
     next();
     return;
   }
-  const details = `Admin #${admin.id}: ${req.method} ${route}`;
+  let details = `Admin #${admin.id}: ${req.method} ${route}`;
+  const userRoute = route.match(/^\/api\/users\/(\d+)(?:\/(?:verify|request-id-reupload|username|bank-details))?$/);
+  const userId = userRoute ? Number(userRoute[1]) : null;
+  const singleRecipientId = route === "/api/admin/send-email" && req.body?.recipientType === "single"
+    ? Number(req.body?.userId)
+    : null;
+  const moderatedPost = route.match(/^\/api\/social\/admin\/posts\/(\d+)$/);
+  const dismissedReport = route.match(/^\/api\/social\/admin\/reports\/(\d+)\/dismiss$/);
+  let targetDetails: string | null = null;
+
+  try {
+    if (userId && userId !== admin.id) {
+      const target = await db.execute(sql`
+        SELECT name, email FROM users WHERE id = ${userId} LIMIT 1
+      `);
+      const user = target.rows[0];
+      targetDetails = user
+        ? `Target user #${userId}: ${user.name} <${user.email}>`
+        : `Target user #${userId}`;
+    } else if (singleRecipientId && Number.isInteger(singleRecipientId)) {
+      const target = await db.execute(sql`
+        SELECT name, email FROM users WHERE id = ${singleRecipientId} LIMIT 1
+      `);
+      const user = target.rows[0];
+      targetDetails = user
+        ? `Target user #${singleRecipientId}: ${user.name} <${user.email}>`
+        : `Target user #${singleRecipientId}`;
+    } else if (moderatedPost) {
+      const target = await db.execute(sql`
+        SELECT users.id, users.name, users.email
+        FROM social_posts
+        JOIN users ON users.id = social_posts.user_id
+        WHERE social_posts.id = ${Number(moderatedPost[1])}
+        LIMIT 1
+      `);
+      const user = target.rows[0];
+      if (user) targetDetails = `Post author #${user.id}: ${user.name} <${user.email}>`;
+    } else if (dismissedReport) {
+      const target = await db.execute(sql`
+        SELECT users.id, users.name, users.email
+        FROM social_post_reports
+        JOIN social_posts ON social_posts.id = social_post_reports.post_id
+        JOIN users ON users.id = social_posts.user_id
+        WHERE social_post_reports.id = ${Number(dismissedReport[1])}
+        LIMIT 1
+      `);
+      const user = target.rows[0];
+      if (user) targetDetails = `Reported post author #${user.id}: ${user.name} <${user.email}>`;
+    }
+  } catch (err) {
+    console.error("Could not resolve admin activity target:", err);
+  }
+
+  if (targetDetails) details += ` — ${targetDetails}`;
+  if (route === "/api/admin/send-email" && req.body?.recipientType !== "single") {
+    details += ` — Audience: ${String(req.body?.recipientType || "unspecified")}`;
+  }
+  const reason = getAdminActionReason(req);
+  if (reason) details += ` — Reason: ${reason}`;
+
   const auditId = await logSecurityEvent({
     eventType: "admin_action",
     severity: "info",

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getListUsersQueryKey, useListUsers, useUpdateUser } from "@workspace/api-client-react";
+import { getListUsersQueryKey, useListUsers } from "@workspace/api-client-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { format } from "date-fns";
 import {
@@ -31,9 +31,22 @@ const roleColors: Record<string, string> = {
 interface DocUser {
   id: number;
   name: string;
+  email: string;
   role: string;
   documentUrl: string | null;
 }
+
+interface AdminUserTarget {
+  id: number;
+  name: string;
+  email: string;
+}
+
+type PendingAdminAction =
+  | { kind: "status"; target: AdminUserTarget; status: "active" | "suspended" | "rejected" }
+  | { kind: "verify"; target: AdminUserTarget; isVerified: boolean }
+  | { kind: "request-id"; target: AdminUserTarget }
+  | { kind: "moderate-post"; target: AdminUserTarget; report: ReportedPost; action: "dismiss" | "delete" };
 
 interface ReportedPost {
   id: number;
@@ -79,8 +92,9 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
   const [docUser, setDocUser] = useState<DocUser | null>(null);
   const [reportedPosts, setReportedPosts] = useState<ReportedPost[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
-  const [reportActionId, setReportActionId] = useState<number | null>(null);
-  const [idRequestingId, setIdRequestingId] = useState<number | null>(null);
+  const [pendingAdminAction, setPendingAdminAction] = useState<PendingAdminAction | null>(null);
+  const [adminActionReason, setAdminActionReason] = useState("");
+  const [submittingAdminAction, setSubmittingAdminAction] = useState(false);
 
   // Messaging & broadcast state
   const [composeTarget, setComposeTarget] = useState<
@@ -99,6 +113,7 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
 
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
+  const [messageReason, setMessageReason] = useState("");
   const [sending, setSending] = useState(false);
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [mediaPreview, setMediaPreview] = useState<string | null>(null);
@@ -170,45 +185,6 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
     }
   };
 
-  const handleReportedPost = async (report: ReportedPost, action: "dismiss" | "delete") => {
-    setReportActionId(report.id);
-    try {
-      const endpoint = action === "delete"
-        ? `${BASE}/api/social/admin/posts/${report.postId}`
-        : `${BASE}/api/social/admin/reports/${report.id}/dismiss`;
-      const res = await fetch(endpoint, {
-        method: action === "delete" ? "DELETE" : "PATCH",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not update report");
-      toast({ title: action === "delete" ? "Post removed from ConnectFeed" : "Report dismissed" });
-      await fetchReportedPosts();
-    } catch (e: any) {
-      toast({ variant: "destructive", title: "Could not process report", description: e.message });
-    } finally {
-      setReportActionId(null);
-    }
-  };
-
-  const requestIdReupload = async (id: number) => {
-    setIdRequestingId(id);
-    try {
-      const res = await fetch(`${BASE}/api/users/${id}/request-id-reupload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not request ID re-upload");
-      toast({ title: "ID re-upload requested", description: "The user was notified in the app." });
-      refetch();
-    } catch (e: any) {
-      toast({ variant: "destructive", title: "Could not request ID re-upload", description: e.message });
-    } finally {
-      setIdRequestingId(null);
-    }
-  };
-
   useEffect(() => {
     if (!canCommunicate) return;
     fetchQueueStatus();
@@ -235,7 +211,7 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
   };
 
   const sendMessage = async () => {
-    if (!composeTarget || !subject.trim() || !message.trim()) return;
+    if (!composeTarget || !subject.trim() || !message.trim() || !messageReason.trim()) return;
     setSending(true);
     try {
       let mediaUrl: string | null = null;
@@ -273,7 +249,11 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
 
       const res = await fetch(`${BASE}/api/admin/send-email`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          "X-Admin-Action-Reason": messageReason.trim(),
+        },
         body: JSON.stringify({
           recipientType: composeTarget.type === "single" ? "single" : targetAudience,
           userId: composeTarget.type === "single" ? composeTarget.id : undefined,
@@ -296,6 +276,7 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
       setComposeTarget(null);
       setSubject("");
       setMessage("");
+      setMessageReason("");
       setMediaFile(null);
       setMediaPreview(null);
       fetchQueueStatus();
@@ -315,36 +296,70 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
     },
   });
 
-  const updateMutation = useUpdateUser({
-    mutation: {
-      onSuccess: () => { toast({ title: "User updated" }); refetch(); },
-      onError: () => toast({ variant: "destructive", title: "Failed to update user" }),
-    },
-  });
-
   const users = data?.users ?? [];
   const total = data?.total ?? 0;
 
-  const activateUser = (id: number) => updateMutation.mutate({ id, data: { status: "active" } });
-  const rejectUser = (id: number) => updateMutation.mutate({ id, data: { status: "rejected" } });
-  const suspendUser = (id: number) => updateMutation.mutate({ id, data: { status: "suspended" } });
+  const queueAdminAction = (action: PendingAdminAction) => {
+    setAdminActionReason("");
+    setPendingAdminAction(action);
+  };
 
-  const [verifyingId, setVerifyingId] = useState<number | null>(null);
-  const toggleVerify = async (id: number, next: boolean) => {
-    setVerifyingId(id);
+  const submitAdminAction = async () => {
+    if (!pendingAdminAction || !adminActionReason.trim()) return;
+    setSubmittingAdminAction(true);
     try {
-      const res = await fetch(`${BASE}/api/users/${id}/verify`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ isVerified: next }),
-      });
-      if (!res.ok) throw new Error();
-      toast({ title: next ? "User verified" : "Verification removed" });
-      refetch();
-    } catch {
-      toast({ variant: "destructive", title: "Failed to update verification" });
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "X-Admin-Action-Reason": adminActionReason.trim(),
+      };
+      let endpoint = "";
+      let method = "";
+      let body: string | undefined;
+
+      if (pendingAdminAction.kind === "status") {
+        endpoint = `${BASE}/api/users/${pendingAdminAction.target.id}`;
+        method = "PATCH";
+        body = JSON.stringify({ status: pendingAdminAction.status });
+      } else if (pendingAdminAction.kind === "verify") {
+        endpoint = `${BASE}/api/users/${pendingAdminAction.target.id}/verify`;
+        method = "PATCH";
+        body = JSON.stringify({ isVerified: pendingAdminAction.isVerified });
+      } else if (pendingAdminAction.kind === "request-id") {
+        endpoint = `${BASE}/api/users/${pendingAdminAction.target.id}/request-id-reupload`;
+        method = "POST";
+      } else {
+        endpoint = pendingAdminAction.action === "delete"
+          ? `${BASE}/api/social/admin/posts/${pendingAdminAction.report.postId}`
+          : `${BASE}/api/social/admin/reports/${pendingAdminAction.report.id}/dismiss`;
+        method = pendingAdminAction.action === "delete" ? "DELETE" : "PATCH";
+      }
+
+      const res = await fetch(endpoint, { method, headers, body });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error ?? "Could not complete the action");
+
+      if (pendingAdminAction.kind === "status") {
+        const statusLabels = { active: "User approved", suspended: "User suspended", rejected: "User rejected" };
+        toast({ title: statusLabels[pendingAdminAction.status] });
+        await refetch();
+      } else if (pendingAdminAction.kind === "verify") {
+        toast({ title: pendingAdminAction.isVerified ? "User verified" : "Verification removed" });
+        await refetch();
+      } else if (pendingAdminAction.kind === "request-id") {
+        toast({ title: "ID re-upload requested", description: "The user was notified in the app." });
+        await refetch();
+      } else {
+        toast({ title: pendingAdminAction.action === "delete" ? "Post removed from ConnectFeed" : "Report dismissed" });
+        await fetchReportedPosts();
+      }
+
+      setPendingAdminAction(null);
+      setAdminActionReason("");
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Could not complete the action", description: e.message });
     } finally {
-      setVerifyingId(null);
+      setSubmittingAdminAction(false);
     }
   };
 
@@ -391,11 +406,21 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
                       <p className="text-xs text-red-300 mt-1">Reason: {report.reason}</p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <button disabled={reportActionId === report.id} onClick={() => handleReportedPost(report, "dismiss")}
+                      <button disabled={submittingAdminAction} onClick={() => queueAdminAction({
+                        kind: "moderate-post",
+                        target: { id: report.id, name: report.authorName, email: report.authorEmail },
+                        report,
+                        action: "dismiss",
+                      })}
                         className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-white disabled:opacity-50">Dismiss</button>
-                      <button disabled={reportActionId === report.id} onClick={() => handleReportedPost(report, "delete")}
+                      <button disabled={submittingAdminAction} onClick={() => queueAdminAction({
+                        kind: "moderate-post",
+                        target: { id: report.id, name: report.authorName, email: report.authorEmail },
+                        report,
+                        action: "delete",
+                      })}
                         className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-xs text-red-300 disabled:opacity-50">
-                        {reportActionId === report.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />} Remove post
+                        <Trash2 className="w-3.5 h-3.5" /> Remove post
                       </button>
                     </div>
                   </div>
@@ -461,13 +486,13 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
         {communicationsOnly && canCommunicate && (
           <div className="glass-panel rounded-2xl p-5 flex flex-wrap gap-3">
             <button
-              onClick={() => { setTargetAudience("students"); setComposeTarget({ type: "broadcast" }); }}
+              onClick={() => { setTargetAudience("students"); setMessageReason(""); setComposeTarget({ type: "broadcast" }); }}
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 text-sm font-semibold border border-blue-500/20"
             >
               <GraduationCap className="w-4 h-4" /> Message Students
             </button>
             <button
-              onClick={() => { setTargetAudience("all"); setComposeTarget({ type: "broadcast" }); }}
+              onClick={() => { setTargetAudience("all"); setMessageReason(""); setComposeTarget({ type: "broadcast" }); }}
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent/10 text-accent hover:bg-accent/20 text-sm font-semibold border border-accent/20"
             >
               <Mail className="w-4 h-4" /> Broadcast Message
@@ -508,6 +533,7 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
               <button
                 onClick={() => {
                   setTargetAudience("students");
+                  setMessageReason("");
                   setComposeTarget({ type: "broadcast" });
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 text-xs font-semibold transition-colors border border-blue-500/20">
@@ -518,6 +544,7 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
               <button
                 onClick={() => {
                   setTargetAudience("all");
+                  setMessageReason("");
                   setComposeTarget({ type: "broadcast" });
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/10 text-accent hover:bg-accent/20 text-xs font-semibold transition-colors border border-accent/20">
@@ -562,8 +589,12 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
                     <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
                       {user.role === "tutor" && (
                         <button
-                          onClick={() => toggleVerify(user.id, !user.isVerified)}
-                          disabled={verifyingId === user.id}
+                          onClick={() => queueAdminAction({
+                            kind: "verify",
+                            target: { id: user.id, name: user.name, email: user.email },
+                            isVerified: !user.isVerified,
+                          })}
+                          disabled={submittingAdminAction}
                           className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                             user.isVerified ? "bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20" : "bg-white/5 text-muted-foreground hover:bg-white/10"
                           }`}>
@@ -572,44 +603,62 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
                       )}
                       {hasDoc && (
                         <button
-                          onClick={() => setDocUser({ id: user.id, name: user.name, role: user.role, documentUrl: user.documentUrl })}
+                          onClick={() => setDocUser({ id: user.id, name: user.name, email: user.email, role: user.role, documentUrl: user.documentUrl })}
                           className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 text-xs font-medium transition-colors">
                           <Eye className="w-3.5 h-3.5" /> View ID
                         </button>
                       )}
                       {(user.role === "student" || user.role === "tutor") && (
                         <button
-                          onClick={() => requestIdReupload(user.id)}
-                          disabled={idRequestingId === user.id || user.idReuploadRequested}
+                          onClick={() => queueAdminAction({
+                            kind: "request-id",
+                            target: { id: user.id, name: user.name, email: user.email },
+                          })}
+                          disabled={submittingAdminAction || user.idReuploadRequested}
                           className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${
                             user.idReuploadRequested ? "bg-yellow-500/10 text-yellow-300" : "bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
                           }`}>
-                          {idRequestingId === user.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                          <RotateCcw className="w-3.5 h-3.5" />
                           {user.idReuploadRequested ? "ID requested" : "Request ID"}
                         </button>
                       )}
                       {canCommunicate && <button
-                        onClick={() => setComposeTarget({ type: "single", id: user.id, name: user.name })}
+                        onClick={() => {
+                          setMessageReason("");
+                          setComposeTarget({ type: "single", id: user.id, name: user.name });
+                        }}
                         className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/5 text-white/70 hover:bg-white/10 text-xs font-medium transition-colors">
                         <Mail className="w-3.5 h-3.5" /> Message
                       </button>}
                       {user.status !== "active" && (
-                        <button onClick={() => activateUser(user.id)}
-                          disabled={updateMutation.isPending}
+                        <button onClick={() => queueAdminAction({
+                          kind: "status",
+                          target: { id: user.id, name: user.name, email: user.email },
+                          status: "active",
+                        })}
+                          disabled={submittingAdminAction}
                           className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20 text-xs font-medium transition-colors disabled:opacity-50">
                           <CheckCircle className="w-3.5 h-3.5" /> Approve
                         </button>
                       )}
                       {user.status === "active" && (
-                        <button onClick={() => suspendUser(user.id)}
-                          disabled={updateMutation.isPending}
+                        <button onClick={() => queueAdminAction({
+                          kind: "status",
+                          target: { id: user.id, name: user.name, email: user.email },
+                          status: "suspended",
+                        })}
+                          disabled={submittingAdminAction}
                           className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 text-xs font-medium transition-colors disabled:opacity-50">
                           <XCircle className="w-3.5 h-3.5" /> Suspend
                         </button>
                       )}
                       {user.status === "pending" && (
-                        <button onClick={() => rejectUser(user.id)}
-                          disabled={updateMutation.isPending}
+                        <button onClick={() => queueAdminAction({
+                          kind: "status",
+                          target: { id: user.id, name: user.name, email: user.email },
+                          status: "rejected",
+                        })}
+                          disabled={submittingAdminAction}
                           className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-yellow-500/10 text-yellow-400 hover:bg-yellow-500/20 text-xs font-medium transition-colors disabled:opacity-50">
                           <Clock className="w-3.5 h-3.5" /> Reject
                         </button>
@@ -640,6 +689,68 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
 
       </div>
 
+      {pendingAdminAction && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          onClick={() => !submittingAdminAction && setPendingAdminAction(null)}
+        >
+          <div
+            className="w-full max-w-lg bg-[#0f1117] border border-white/10 rounded-3xl overflow-hidden shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-5 border-b border-white/10">
+              <h2 className="text-white font-bold">Reason required</h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                {pendingAdminAction.kind === "status"
+                  ? `${pendingAdminAction.status === "active" ? "Approve" : pendingAdminAction.status === "suspended" ? "Suspend" : "Reject"} this user`
+                  : pendingAdminAction.kind === "verify"
+                  ? `${pendingAdminAction.isVerified ? "Verify" : "Remove verification from"} this user`
+                  : pendingAdminAction.kind === "request-id"
+                  ? "Request a new ID from this user"
+                  : pendingAdminAction.action === "delete"
+                  ? "Remove this user's reported post"
+                  : "Dismiss the report on this user's post"}
+              </p>
+              <p className="text-xs text-accent mt-2">
+                {pendingAdminAction.target.name} ({pendingAdminAction.target.email})
+              </p>
+            </div>
+            <div className="p-5 space-y-2">
+              <label htmlFor="admin-action-reason" className="text-xs text-muted-foreground font-medium">
+                Why are you taking this action? Super Admin will see your reason.
+              </label>
+              <textarea
+                id="admin-action-reason"
+                value={adminActionReason}
+                onChange={e => setAdminActionReason(e.target.value)}
+                maxLength={500}
+                rows={4}
+                placeholder="Enter a clear reason..."
+                className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-4 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-accent resize-none"
+              />
+              <p className="text-right text-xs text-muted-foreground">{adminActionReason.length}/500</p>
+            </div>
+            <div className="flex gap-3 p-5 border-t border-white/10">
+              <button
+                onClick={() => setPendingAdminAction(null)}
+                disabled={submittingAdminAction}
+                className="flex-1 py-3 rounded-xl bg-white/5 text-white/70 hover:bg-white/10 font-bold text-sm disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={submitAdminAction}
+                disabled={submittingAdminAction || !adminActionReason.trim() || adminActionReason.length > 500}
+                className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-accent text-white font-bold text-sm disabled:opacity-50"
+              >
+                {submittingAdminAction && <Loader2 className="w-4 h-4 animate-spin" />}
+                Confirm action
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Document viewer modal */}
       {canManageUsers && docUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setDocUser(null)}>
@@ -647,6 +758,7 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
             <div className="flex items-center justify-between p-5 border-b border-white/10">
               <div>
                 <p className="text-white font-bold">{docUser.name}</p>
+                <p className="text-xs text-muted-foreground">{docUser.email}</p>
                 <p className="text-xs text-muted-foreground capitalize">{docUser.role} — Uploaded ID Document</p>
               </div>
               <button onClick={() => setDocUser(null)} className="p-1.5 rounded-lg hover:bg-white/10 text-muted-foreground">
@@ -682,14 +794,28 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
             </div>
             <div className="flex gap-3 p-5 border-t border-white/10">
               <button
-                onClick={() => { updateMutation.mutate({ id: docUser.id, data: { status: "active" } }); setDocUser(null); }}
-                disabled={updateMutation.isPending}
+                onClick={() => {
+                  queueAdminAction({
+                    kind: "status",
+                    target: { id: docUser.id, name: docUser.name, email: docUser.email },
+                    status: "active",
+                  });
+                  setDocUser(null);
+                }}
+                disabled={submittingAdminAction}
                 className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-green-500/10 text-green-400 hover:bg-green-500/20 font-bold text-sm transition-all disabled:opacity-50">
                 <CheckCircle className="w-4 h-4" /> Approve User
               </button>
               <button
-                onClick={() => { updateMutation.mutate({ id: docUser.id, data: { status: "rejected" } }); setDocUser(null); }}
-                disabled={updateMutation.isPending}
+                onClick={() => {
+                  queueAdminAction({
+                    kind: "status",
+                    target: { id: docUser.id, name: docUser.name, email: docUser.email },
+                    status: "rejected",
+                  });
+                  setDocUser(null);
+                }}
+                disabled={submittingAdminAction}
                 className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-red-500/10 text-red-400 hover:bg-red-500/20 font-bold text-sm transition-all disabled:opacity-50">
                 <XCircle className="w-4 h-4" /> Reject User
               </button>
@@ -843,6 +969,20 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
               </div>
 
               <div>
+                <label className="text-xs text-muted-foreground mb-1.5 block font-medium">
+                  Reason for contacting these users (required; visible to Super Admin)
+                </label>
+                <textarea
+                  value={messageReason}
+                  onChange={e => setMessageReason(e.target.value)}
+                  maxLength={500}
+                  rows={2}
+                  placeholder="Explain why this message is being sent..."
+                  className="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-4 text-white placeholder:text-white/30 focus:outline-none focus:border-accent transition-all resize-none text-sm"
+                />
+              </div>
+
+              <div>
                 <label className="text-xs text-muted-foreground mb-1.5 block font-medium">Attach image or video (optional)</label>
                 {mediaPreview ? (
                   <div className="relative rounded-xl overflow-hidden border border-white/10">
@@ -868,14 +1008,14 @@ export default function AdminUsersPage({ communicationsOnly = false }: { communi
 
             <div className="flex gap-3 p-5 border-t border-white/10">
               <button
-                onClick={() => setComposeTarget(null)}
+                onClick={() => { setComposeTarget(null); setMessageReason(""); }}
                 disabled={sending}
                 className="flex-1 py-3 rounded-xl bg-white/5 text-white/70 hover:bg-white/10 font-bold text-sm transition-all disabled:opacity-50">
                 Cancel
               </button>
               <button
                 onClick={sendMessage}
-                disabled={sending || !subject.trim() || !message.trim()}
+                disabled={sending || !subject.trim() || !message.trim() || !messageReason.trim() || messageReason.length > 500}
                 className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-accent text-white hover:opacity-90 font-bold text-sm transition-all disabled:opacity-50 shadow-lg shadow-accent/25">
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 {uploadingMedia ? "Uploading..." : sending ? "Broadcasting..." : composeTarget.type === "broadcast" && currentAudienceCount ? `Deliver to ${targetAudience === "students" ? "Students" : targetAudience}` : "Send Message"}

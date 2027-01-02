@@ -405,7 +405,12 @@ router.post(["/paystack-webhook", "/webhook"], async (req: any, res) => {
     const signature = req.headers["x-paystack-signature"] as string | undefined;
     const isVerified = verifyPaystackWebhookSignature(signature, req.body);
 
-    if (process.env.PAYSTACK_SECRET_KEY && !isVerified) {
+    if (!process.env.PAYSTACK_SECRET_KEY?.trim()) {
+      req.log?.error("Paystack webhook rejected because PAYSTACK_SECRET_KEY is not configured");
+      return res.status(503).json({ error: "Webhook verification is not configured" });
+    }
+
+    if (!isVerified) {
       req.log?.warn("Invalid Paystack webhook signature rejected");
       return res.status(401).json({ error: "Invalid signature" });
     }
